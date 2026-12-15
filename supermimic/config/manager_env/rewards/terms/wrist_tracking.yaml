@@ -1,0 +1,9 @@
+wrist_tracking:
+  func: supermimic.envs.manager_env.mdp.rewards:wrist_tracking
+  params:
+    wrist_kernel: 0.5
+    wrist_std_mult: 0.5
+    wrist_std: 0.05
+    wrist_frame: pelvis
+    wrist_ori_kernel: 0.5
+    wrist_ori_std: 0.3

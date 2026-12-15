@@ -1,0 +1,2 @@
+_target_: supermimic.trainers.entry.train_baseline
+_partial_: true

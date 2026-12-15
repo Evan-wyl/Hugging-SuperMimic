@@ -1,0 +1,11 @@
+_target_: supermimic.models.networks.Critic
+running_mean_std: true
+backbone:
+  _target_: supermimic.models.networks.mlp
+  module_config_dict:
+    input_dim: [critic_obs]
+    output_dim: [1]
+    layer_config:
+      type: MLP
+      hidden_dims: [256, 128]
+      activation: ELU

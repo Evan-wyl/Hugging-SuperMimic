@@ -1,0 +1,10 @@
+dyn:
+  params:
+    _target_: supermimic.models.networks.mlp
+    module_config_dict:
+      input_dim: [latent_dim, policy_features]
+      output_dim: [robot_action_dim]
+      layer_config:
+        type: MLP
+        hidden_dims: [2048, 1024, 512, 256]
+        activation: ELU

@@ -1,0 +1,13 @@
+# @package manager_env.events
+
+defaults:
+  - /manager_env/events/terms/wrist_payload@_here_
+  - /manager_env/events/terms/actuator_gains@_here_
+  - /manager_env/events/terms/contact_solver@_here_
+  - /manager_env/events/terms/joint_dynamics@_here_
+  - /manager_env/events/terms/foot_torsion@_here_
+  - /manager_env/events/terms/grasp@_here_
+  - /manager_env/events/terms/physics_material@_here_
+  - /manager_env/events/terms/joint_encoder_offset@_here_
+  - /manager_env/events/terms/base_com@_here_
+  - /manager_env/events/terms/reset_state@_here_

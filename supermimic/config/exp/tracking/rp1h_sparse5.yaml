@@ -1,0 +1,34 @@
+# @package _global_
+defaults:
+  - /algo: differentiable_imagination
+  - /manager_env: base_env
+  - /aux_losses@algo.config.aux_losses: [tracking/base]
+  - /sampling: default
+  - override /manager_env/commands: [tracking/sparse5]
+  - override /manager_env/robot: rp1h
+  - _self_
+
+experiment_name: rp1h_sparse5
+
+num_envs: 4096
+
+actor_prop_history_length: 10
+actor_actions_history_length: 10
+
+run:
+  iterations: 12000
+
+algo:
+  config:
+    actor:
+      kp_skip: true
+    aux_losses:
+      keypoint_reconstruction:
+        params:
+          kp_aux: 1.0
+
+manager_env:
+  commands:
+    motion:
+      num_future_frames: 10
+      dt_future_ref_frames: 0.02

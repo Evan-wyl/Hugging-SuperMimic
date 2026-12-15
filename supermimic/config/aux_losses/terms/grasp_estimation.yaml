@@ -1,0 +1,4 @@
+grasp_estimation:
+  func: supermimic.trainers.aux_losses:grasp_estimation
+  params:
+    grip_est: 1.0

@@ -1,0 +1,6 @@
+joint_limits:
+  _target_: mjlab.managers.RewardTermCfg
+  func: supermimic.envs.manager_env.mdp.rewards:joint_limits
+  weight: -2.0
+  params:
+    soft_limit_factor: 0.9

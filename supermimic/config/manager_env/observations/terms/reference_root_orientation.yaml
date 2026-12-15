@@ -1,0 +1,3 @@
+reference_root_orientation:
+  _target_: mjlab.managers.ObservationTermCfg
+  func: supermimic.envs.manager_env.mdp.observations:reference_root_orientation

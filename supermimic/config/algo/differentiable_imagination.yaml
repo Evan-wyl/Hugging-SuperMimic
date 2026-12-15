@@ -1,0 +1,48 @@
+# @package _global_
+
+defaults:
+  - /actor_critic: mlp
+  - /world_model: structured_mlp
+  - _self_
+algo:
+  config:
+    buffer_steps: 1000
+    utd: 0.4
+    warmup_steps: 64
+    lr: 0.0004
+    muon_wd: 0.1
+    lr_decay_iters: 250000
+    pi_lr_mult: 4.0
+    lr_decay_ret: 0.75
+    lr_decay_len: 300
+    lr_decay_by: 1400
+    imagination:
+      horizon: 32
+      gamma: 0.99
+      lam: 0.95
+      start_sampler: none
+
+    policy_update:
+      pi_batch: 2048
+      pi_opt: muon
+      pi_muon_io: true
+      pi_beta1: 0.9
+      pi_clip_value: 0.1
+      pi_ema: 0.995
+      kp_steps: 20000
+
+    critic_update:
+      v_clip: 10.0
+      v_clip_raw: true
+      v_guard: 5.0
+      critic_epochs: 5
+      critic_minibatches: 4
+
+    world_model_update:
+      mirror_fraction: 0.5
+      window: 8
+      batches: 5
+      batch_size: 2048
+      optimizer: muon
+      model_only_iters: 0
+      loss_guard: 5.0

@@ -1,0 +1,4 @@
+physics_material:
+  func: supermimic.envs.manager_env.mdp.events:physics_material
+  params:
+    friction_range: null

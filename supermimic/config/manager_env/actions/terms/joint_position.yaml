@@ -1,0 +1,6 @@
+joint_position:
+  _target_: supermimic.envs.manager_env.mdp.actions.JointPositionActionCfg
+  func: supermimic.envs.manager_env.mdp.actions:joint_position_target
+  params:
+    action_noise: 0.0
+    act_lag: 1,4

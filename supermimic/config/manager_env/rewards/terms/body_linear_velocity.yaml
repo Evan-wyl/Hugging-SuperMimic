@@ -1,0 +1,6 @@
+body_linear_velocity:
+  _target_: mjlab.managers.RewardTermCfg
+  func: supermimic.envs.manager_env.mdp.rewards:body_linear_velocity
+  weight: 1.0
+  params:
+    std: 1.0

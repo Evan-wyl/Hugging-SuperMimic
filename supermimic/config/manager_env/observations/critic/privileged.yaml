@@ -1,0 +1,13 @@
+defaults:
+  - /manager_env/observations/terms/invariant_state@_here_
+  - /manager_env/observations/terms/joint_reference_error@_here_
+  - /manager_env/observations/terms/body_position_error@_here_
+  - /manager_env/observations/terms/root_position_error@_here_
+  - /manager_env/observations/terms/reference_root_orientation@_here_
+  - /manager_env/observations/terms/simulation_context@_here_
+  - /manager_env/observations/terms/reference_goal@_here_
+
+_target_: supermimic.envs.manager_env.mdp.observations.PrivilegedCfg
+num_future_frames: ${manager_env.commands.motion.num_future_frames}
+dt_future_ref_frames: ${manager_env.commands.motion.dt_future_ref_frames}
+first_future_frame: ${manager_env.commands.motion.first_future_frame}

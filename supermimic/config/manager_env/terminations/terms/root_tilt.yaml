@@ -1,0 +1,5 @@
+root_tilt:
+  func: supermimic.envs.manager_env.mdp.terminations:root_tilt_error
+  params:
+    term_tilt: 0.8
+    term_tilt_soft_width: 0.04

@@ -1,0 +1,9 @@
+_target_: supermimic.models.networks.XAttnEncoder
+ref_enc: xattn
+module_config_dict:
+  input_dim: [proprio_frame, reference_frame]
+  output_dim: [128]
+  layer_config:
+    type: CrossAttention
+    heads: 4
+    activation: SiLU

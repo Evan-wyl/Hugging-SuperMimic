@@ -1,0 +1,3 @@
+root_position_error:
+  _target_: mjlab.managers.ObservationTermCfg
+  func: supermimic.envs.manager_env.mdp.observations:root_position_error

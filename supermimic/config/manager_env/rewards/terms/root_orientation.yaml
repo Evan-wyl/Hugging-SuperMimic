@@ -1,0 +1,6 @@
+root_orientation:
+  _target_: mjlab.managers.RewardTermCfg
+  func: supermimic.envs.manager_env.mdp.rewards:root_orientation
+  weight: 0.5
+  params:
+    std: 0.4

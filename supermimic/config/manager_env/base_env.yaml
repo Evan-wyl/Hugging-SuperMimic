@@ -1,0 +1,20 @@
+# @package manager_env
+
+defaults:
+  - robot: g1mj
+  - commands: [tracking/base]
+  - observations/policy: default
+  - observations/critic: privileged
+  - observations/tokenizer: reference
+  - actions: [tracking/base]
+  - rewards: [tracking/base]
+  - terminations: [tracking/base]
+  - events: [tracking/base]
+  - terrain: flat
+  - _self_
+_target_: supermimic.envs.manager_env.tracking_env.TrackingSim
+mdp:
+  _target_: supermimic.envs.manager_env.tracking_mdp.MDP
+
+config:
+  num_envs: ${num_envs}

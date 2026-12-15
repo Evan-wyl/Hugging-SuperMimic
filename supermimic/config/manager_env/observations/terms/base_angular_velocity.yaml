@@ -1,0 +1,3 @@
+base_angular_velocity:
+  _target_: mjlab.managers.ObservationTermCfg
+  func: supermimic.envs.manager_env.mdp.observations:base_angular_velocity

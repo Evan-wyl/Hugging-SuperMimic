@@ -1,0 +1,5 @@
+wrist_payload:
+  func: supermimic.envs.manager_env.mdp.events:wrist_payload
+  params:
+    wrist_payload: 2.0
+    payload_p0: 0.25

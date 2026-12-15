@@ -1,0 +1,25 @@
+motion:
+  _target_: supermimic.envs.manager_env.mdp.commands.TrackingCommandCfg
+  func: supermimic.envs.manager_env.mdp.commands.TrackingCommand.build_motion
+  motion_dir: null
+  interface: sparse5
+  num_future_frames: 10
+  dt_future_ref_frames: 0.02
+  first_future_frame: 1
+  reset_sampler:
+    reset_alloc: none
+    fail_reset: 0.3
+    div_k: 24
+    div_tau: 0.0
+    alloc_lambda: 0.5
+    alloc_last: 0
+    alloc_seg: 16
+    motion_prior: ''
+    cover_clusters: 128
+    cover_m: 8
+    cover_cap: 0.2
+    cover_maint: 0.5
+    cover_decay: 0.995
+    cover_win: 3000
+    cover_start: 0
+    cover_prior: 1

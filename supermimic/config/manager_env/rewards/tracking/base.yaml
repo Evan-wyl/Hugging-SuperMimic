@@ -1,0 +1,18 @@
+# @package manager_env.rewards
+
+defaults:
+  - /manager_env/rewards/terms/wrist_tracking@_here_
+  - /manager_env/rewards/terms/reference_action_rate@_here_
+  - /manager_env/rewards/terms/foot_stance@_here_
+  - /manager_env/rewards/terms/foot_contact@_here_
+  - /manager_env/rewards/terms/body_position@_here_
+  - /manager_env/rewards/terms/body_orientation@_here_
+  - /manager_env/rewards/terms/body_linear_velocity@_here_
+  - /manager_env/rewards/terms/body_angular_velocity@_here_
+  - /manager_env/rewards/terms/root_position@_here_
+  - /manager_env/rewards/terms/root_orientation@_here_
+  - /manager_env/rewards/terms/action_rate@_here_
+  - /manager_env/rewards/terms/joint_limits@_here_
+  - _self_
+
+std_scale: 0.35

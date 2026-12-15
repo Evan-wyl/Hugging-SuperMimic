@@ -1,0 +1,4 @@
+keypoint_reconstruction:
+  func: supermimic.trainers.aux_losses:keypoint_reconstruction
+  params:
+    kp_aux: 0.0

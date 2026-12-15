@@ -1,0 +1,3 @@
+hold:
+  _target_: mjlab.managers.ObservationTermCfg
+  func: supermimic.envs.manager_env.mdp.observations:hold

@@ -1,0 +1,5 @@
+contact_solver:
+  func: supermimic.envs.manager_env.mdp.events:contact_solver
+  params:
+    dr_solref: 0.01,0.03
+    dr_dampratio: 1,1

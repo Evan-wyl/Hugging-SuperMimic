@@ -1,0 +1,5 @@
+joint_dynamics:
+  func: supermimic.envs.manager_env.mdp.events:joint_dynamics
+  params:
+    dr_armature: 0.8,1.2
+    dr_damping: 0.8,1.2

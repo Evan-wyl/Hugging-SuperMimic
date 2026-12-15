@@ -1,0 +1,32 @@
+# @package _global_
+defaults:
+  - /algo: differentiable_imagination
+  - /manager_env: base_env
+  - /aux_losses@algo.config.aux_losses: [tracking/base]
+  - /sampling: default
+  - override /manager_env/commands: [tracking/base]
+  - _self_
+
+experiment_name: g1_joint
+
+num_envs: 4096
+
+actor_prop_history_length: 10
+actor_actions_history_length: 10
+
+run:
+  iterations: 12000
+
+algo:
+  config:
+    actor:
+      pi_ref_skip: true
+
+manager_env:
+  commands:
+    motion:
+      num_future_frames: 10
+      dt_future_ref_frames: 0.02
+  observations:
+    policy:
+      obs_err: ${sampling.joint_obs_err}

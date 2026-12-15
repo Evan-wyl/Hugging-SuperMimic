@@ -1,0 +1,3 @@
+projected_gravity:
+  _target_: mjlab.managers.ObservationTermCfg
+  func: supermimic.envs.manager_env.mdp.observations:projected_gravity

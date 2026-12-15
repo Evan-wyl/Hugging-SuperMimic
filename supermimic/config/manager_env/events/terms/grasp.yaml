@@ -1,0 +1,11 @@
+grasp:
+  func: supermimic.envs.manager_env.mdp.events:configure_grasp
+  params:
+    grip: false
+    grip_share: 0.4
+    grip_p_on: 0.1
+    grip_seed: 0.3
+    grip_mass: 0.2,6.0
+    grip_mu: 0.4,1.0
+    grip_need_mu: 0.5
+    grip_w: 3,1,2,0.5,1,1

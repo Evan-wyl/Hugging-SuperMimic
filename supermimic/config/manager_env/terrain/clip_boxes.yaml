@@ -1,0 +1,5 @@
+# @package manager_env.config
+
+terrain_type: clip_boxes
+terrain_scan:
+  soft_edge_width: 0.0

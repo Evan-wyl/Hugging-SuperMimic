@@ -1,0 +1,4 @@
+episode_timeout:
+  func: supermimic.envs.manager_env.mdp.terminations:timeout
+  params:
+    max_episode_steps: 500

@@ -1,0 +1,4 @@
+action_rate:
+  _target_: mjlab.managers.RewardTermCfg
+  func: supermimic.envs.manager_env.mdp.rewards:action_rate
+  weight: -0.1

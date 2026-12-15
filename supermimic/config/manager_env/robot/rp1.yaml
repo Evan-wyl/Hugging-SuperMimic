@@ -1,0 +1,2 @@
+_target_: supermimic.envs.manager_env.robots.spec.get_robot
+name: rp1

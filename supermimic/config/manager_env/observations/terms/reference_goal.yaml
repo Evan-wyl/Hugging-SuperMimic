@@ -1,0 +1,4 @@
+reference_goal:
+  _target_: supermimic.envs.manager_env.mdp.observations.ReferenceObservationTermCfg
+  func: supermimic.envs.manager_env.mdp.observations:reference_goal
+  requires_state: false

@@ -1,0 +1,43 @@
+# @package _global_
+
+sampling:
+  joint_obs_err: kp
+  require_motion_prior: true
+  motion_prior: ???
+
+manager_env:
+  commands:
+    motion:
+      reset_sampler:
+        reset_alloc: lp
+        alloc_lambda: 0.15
+        alloc_last: 1
+        cover_win: 100000000
+        cover_prior: 1
+        motion_prior: ${sampling.motion_prior}
+  actions:
+    joint_position:
+      params:
+        act_lag: "0,0"
+  rewards:
+    wrist_tracking:
+      params:
+        wrist_frame: world
+        wrist_std: 0.0
+        wrist_ori_kernel: 0.0
+  events:
+    contact_solver:
+      params:
+        dr_solref: ""
+    joint_dynamics:
+      params:
+        dr_armature: ""
+        dr_damping: ""
+    foot_torsion:
+      params:
+        dr_torsion: ""
+
+algo:
+  config:
+    imagination:
+      start_sampler: lp

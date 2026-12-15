@@ -1,0 +1,6 @@
+foot_contact:
+  _target_: mjlab.managers.RewardTermCfg
+  func: supermimic.envs.manager_env.mdp.rewards:foot_contact
+  weight: 0.25
+  params:
+    contact_floor: false

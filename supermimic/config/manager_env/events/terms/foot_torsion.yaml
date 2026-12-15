@@ -1,0 +1,4 @@
+foot_torsion:
+  func: supermimic.envs.manager_env.mdp.events:foot_torsion
+  params:
+    dr_torsion: auto

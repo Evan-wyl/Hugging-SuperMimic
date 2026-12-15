@@ -1,0 +1,25 @@
+defaults:
+  - _self_
+  - trainer: baseline
+  - exp: tracking/g1_joint
+num_envs: 4096
+
+run:
+  log_dir: logs/${experiment_name}/${now:%Y%m%d_%H%M%S}
+  seed: 0
+  resume: null
+  init: null
+  iterations: 12000
+  ckpt_every: 2000
+  ckpt_minutes: 0.0
+  max_hours: null
+  log_every: 50
+  ckpt_at: ''
+runtime:
+  pipeline: false
+  amp: bf16
+hydra:
+  run:
+    dir: ${run.log_dir}
+  job:
+    chdir: false

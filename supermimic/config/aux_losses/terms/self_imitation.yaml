@@ -1,0 +1,5 @@
+self_imitation:
+  func: supermimic.trainers.aux_losses:self_imitation
+  params:
+    sil: 1.0
+    sil_wmax: 5.0

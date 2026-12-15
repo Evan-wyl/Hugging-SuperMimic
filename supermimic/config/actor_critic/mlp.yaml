@@ -1,0 +1,21 @@
+# @package _global_
+
+defaults:
+  - /actor_critic/critics@algo.config.critic: mlp
+  - /actor_critic/encoders@algo.config.tokenizer: mlp
+  - /actor_critic/decoders@algo.config.actor.decoders: dyn_mlp
+  - _self_
+
+algo:
+  config:
+    actor:
+      _target_: supermimic.models.networks.Policy
+      running_mean_std: true
+      backbone:
+        module_config_dict:
+          input_dim: [actor_obs, tokenizer_obs]
+          output_dim: [robot_action_dim]
+          latent_dim: ${algo.config.tokenizer.module_config_dict.output_dim.0}
+      pi_ref_skip: false
+      kp_skip: false
+      kp_hidden: [1024, 1024, 512]

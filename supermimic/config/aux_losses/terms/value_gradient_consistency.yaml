@@ -1,0 +1,7 @@
+value_gradient_consistency:
+  params:
+    v_gcons: 0.5
+    gc_den_floor: 0.0
+    gc_den_ref_it: 12000
+    v_gcons_n: 4096
+    v_gcons_epochs: 1

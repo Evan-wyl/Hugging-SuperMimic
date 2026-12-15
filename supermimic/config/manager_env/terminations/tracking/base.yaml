@@ -1,0 +1,6 @@
+# @package manager_env.terminations
+
+defaults:
+  - /manager_env/terminations/terms/root_height@_here_
+  - /manager_env/terminations/terms/root_tilt@_here_
+  - /manager_env/terminations/terms/episode_timeout@_here_

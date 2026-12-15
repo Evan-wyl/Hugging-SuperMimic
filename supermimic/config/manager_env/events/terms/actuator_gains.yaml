@@ -1,0 +1,5 @@
+actuator_gains:
+  func: supermimic.envs.manager_env.mdp.events:actuator_gains
+  params:
+    dr_kp: ''
+    dr_kd: ''

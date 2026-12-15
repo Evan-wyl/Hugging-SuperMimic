@@ -1,0 +1,9 @@
+_target_: supermimic.models.networks.mlp
+ref_enc: mlp
+module_config_dict:
+  input_dim: [tokenizer_obs]
+  output_dim: [32]
+  layer_config:
+    type: MLP
+    hidden_dims: [2048, 1024, 512, 256]
+    activation: ELU

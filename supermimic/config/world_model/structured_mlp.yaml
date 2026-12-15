@@ -1,0 +1,14 @@
+# @package algo.config
+
+world_model:
+  params:
+    _target_: supermimic.models.networks.WorldModel
+    structured: true
+    module_config_dict:
+      input_dim: [dynamics_input]
+      output_dim: [dynamics_output]
+      layer_config:
+        type: MLP
+        hidden_dims: [1024, 1024, 1024]
+        activation: SiLU
+        layer_norm: true

@@ -1,0 +1,5 @@
+defaults:
+  - /aux_losses/terms/keypoint_reconstruction@_here_
+  - /aux_losses/terms/grasp_estimation@_here_
+  - /aux_losses/terms/self_imitation@_here_
+  - /aux_losses/terms/value_gradient_consistency@_here_

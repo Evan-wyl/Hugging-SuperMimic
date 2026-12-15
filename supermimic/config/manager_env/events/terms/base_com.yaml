@@ -1,0 +1,4 @@
+base_com:
+  func: supermimic.envs.manager_env.mdp.events:base_com
+  params:
+    com_range: null

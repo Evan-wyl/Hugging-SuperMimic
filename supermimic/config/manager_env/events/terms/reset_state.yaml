@@ -1,0 +1,9 @@
+reset_state:
+  func: supermimic.envs.manager_env.mdp.events:reset_state
+  params:
+    reset_pos: null
+    reset_rot: null
+    reset_lin_vel: null
+    reset_ang_vel: null
+    reset_joint_pos: null
+    reset_joint_vel: null

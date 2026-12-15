@@ -1,0 +1,18 @@
+# @package _global_
+
+sampling:
+  joint_obs_err: none
+  require_motion_prior: false
+  motion_prior: ''
+
+manager_env:
+  commands:
+    motion:
+      reset_sampler:
+        reset_alloc: none
+        motion_prior: ${sampling.motion_prior}
+
+algo:
+  config:
+    imagination:
+      start_sampler: none

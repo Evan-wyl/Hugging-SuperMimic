@@ -1,0 +1,75 @@
+WARNING Fri Dec 11 16:42:26 2026: Attach conflict when attaching 'rp1_28dof_mjlab' to 'mjlab scene', policy is 'warning'
+timestep: parent has 0.002 (default), child has 0.005, keeping parent value
+integrator: parent has 0 (default), child has 3, keeping parent value
+memory: parent has -1 (default), child has 33554432, keeping parent value
+
+WARNING Fri Dec 11 16:45:03 2026: Attach conflict when attaching 'rp1_28dof_mjlab' to 'mjlab scene', policy is 'warning'
+timestep: parent has 0.002 (default), child has 0.005, keeping parent value
+integrator: parent has 0 (default), child has 3, keeping parent value
+memory: parent has -1 (default), child has 33554432, keeping parent value
+
+WARNING Fri Dec 11 16:45:10 2026: Attach conflict when attaching 'rp1_28dof_mjlab' to 'mjlab scene', policy is 'warning'
+timestep: parent has 0.002 (default), child has 0.005, keeping parent value
+integrator: parent has 0 (default), child has 3, keeping parent value
+memory: parent has -1 (default), child has 33554432, keeping parent value
+
+WARNING Fri Dec 11 17:01:06 2026: Attach conflict when attaching 'rp1_dh116s_mjlab' to 'mjlab scene', policy is 'warning'
+timestep: parent has 0.002 (default), child has 0.005, keeping parent value
+integrator: parent has 0 (default), child has 3, keeping parent value
+memory: parent has -1 (default), child has 33554432, keeping parent value
+
+WARNING Fri Dec 11 17:03:48 2026: Attach conflict when attaching 'rp1_dh116s_mjlab' to 'mjlab scene', policy is 'warning'
+timestep: parent has 0.002 (default), child has 0.005, keeping parent value
+integrator: parent has 0 (default), child has 3, keeping parent value
+memory: parent has -1 (default), child has 33554432, keeping parent value
+
+WARNING Fri Dec 11 17:07:13 2026: Attach conflict when attaching 'rp1_dh116s_mjlab' to 'mjlab scene', policy is 'warning'
+timestep: parent has 0.002 (default), child has 0.005, keeping parent value
+integrator: parent has 0 (default), child has 3, keeping parent value
+memory: parent has -1 (default), child has 33554432, keeping parent value
+
+WARNING Fri Dec 11 18:53:24 2026: Attach conflict when attaching 'rp1_28dof_mjlab' to 'mjlab scene', policy is 'warning'
+timestep: parent has 0.002 (default), child has 0.005, keeping parent value
+integrator: parent has 0 (default), child has 3, keeping parent value
+memory: parent has -1 (default), child has 33554432, keeping parent value
+
+WARNING Mon Dec 14 08:33:44 2026: Attach conflict when attaching 'rp1_28dof_mjlab' to 'mjlab scene', policy is 'warning'
+timestep: parent has 0.002 (default), child has 0.005, keeping parent value
+integrator: parent has 0 (default), child has 3, keeping parent value
+memory: parent has -1 (default), child has 33554432, keeping parent value
+
+WARNING Mon Dec 14 09:02:58 2026: Attach conflict when attaching 'rp1_28dof_mjlab' to 'mjlab scene', policy is 'warning'
+timestep: parent has 0.002 (default), child has 0.005, keeping parent value
+integrator: parent has 0 (default), child has 3, keeping parent value
+memory: parent has -1 (default), child has 33554432, keeping parent value
+
+WARNING Mon Dec 14 09:04:32 2026: Attach conflict when attaching 'rp1_28dof_mjlab' to 'mjlab scene', policy is 'warning'
+timestep: parent has 0.002 (default), child has 0.005, keeping parent value
+integrator: parent has 0 (default), child has 3, keeping parent value
+memory: parent has -1 (default), child has 33554432, keeping parent value
+
+WARNING Mon Dec 14 09:05:39 2026: Attach conflict when attaching 'rp1_28dof_mjlab' to 'mjlab scene', policy is 'warning'
+timestep: parent has 0.002 (default), child has 0.005, keeping parent value
+integrator: parent has 0 (default), child has 3, keeping parent value
+memory: parent has -1 (default), child has 33554432, keeping parent value
+
+WARNING Mon Dec 14 14:08:50 2026: Attach conflict when attaching 'rp1_28dof_mjlab' to 'mjlab scene', policy is 'warning'
+timestep: parent has 0.002 (default), child has 0.005, keeping parent value
+integrator: parent has 0 (default), child has 3, keeping parent value
+memory: parent has -1 (default), child has 33554432, keeping parent value
+
+WARNING Mon Dec 14 14:11:54 2026: Attach conflict when attaching 'rp1_28dof_mjlab' to 'mjlab scene', policy is 'warning'
+timestep: parent has 0.002 (default), child has 0.005, keeping parent value
+integrator: parent has 0 (default), child has 3, keeping parent value
+memory: parent has -1 (default), child has 33554432, keeping parent value
+
+WARNING Mon Dec 14 14:12:04 2026: Attach conflict when attaching 'rp1_dh116s_mjlab' to 'mjlab scene', policy is 'warning'
+timestep: parent has 0.002 (default), child has 0.005, keeping parent value
+integrator: parent has 0 (default), child has 3, keeping parent value
+memory: parent has -1 (default), child has 33554432, keeping parent value
+
+WARNING Mon Dec 14 14:14:56 2026: Attach conflict when attaching 'rp1_dh116s_mjlab' to 'mjlab scene', policy is 'warning'
+timestep: parent has 0.002 (default), child has 0.005, keeping parent value
+integrator: parent has 0 (default), child has 3, keeping parent value
+memory: parent has -1 (default), child has 33554432, keeping parent value
+

@@ -1,0 +1,4 @@
+joint_encoder_offset:
+  func: supermimic.envs.manager_env.mdp.events:joint_encoder_offset
+  params:
+    joint_offset_half_range: null
