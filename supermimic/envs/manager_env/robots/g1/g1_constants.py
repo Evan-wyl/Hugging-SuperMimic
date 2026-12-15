@@ -17,7 +17,6 @@ from supermimic.paths import DATA_DIR
 
 URDF_PATH = str(DATA_DIR / "g1_description" / "g1_29dof_rev_1_0.urdf")
 MJCF_PATH = str(DATA_DIR / "g1_description" / "g1_29dof.xml")
-MOTION_DIR = str(DATA_DIR / "lafan1_g1")
 
 ARMATURE_5020 = 0.003609725
 ARMATURE_7520_14 = 0.010177520
@@ -156,7 +155,7 @@ SPEC = RobotSpec(
     com_body="torso_link",
     com_range=((-0.025, 0.025), (-0.05, 0.05), (-0.05, 0.05)),
     robot_cfg=get_robot_cfg,
-    motion_dir=MOTION_DIR,
+    motion_dir=None,
     motion_glob="*.csv",
     load_motion=load_lafan1_csv,
 )

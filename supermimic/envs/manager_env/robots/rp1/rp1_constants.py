@@ -19,10 +19,9 @@ from mjlab.entity import EntityArticulationInfoCfg, EntityCfg
 
 from supermimic.utils.motion import load_npz
 from supermimic.envs.manager_env.robots.spec import RobotSpec
-from supermimic.paths import ASSETS_DIR, DATA_DIR
+from supermimic.paths import ASSETS_DIR
 
 MJCF_PATH = str(ASSETS_DIR / "rp1_28dof_mjlab" / "rp1_28dof.xml")
-MOTION_DIR = str(DATA_DIR / "rp1_motions")
 
 # (joint regex, stiffness, damping, effort limit, armature)
 ACTUATORS = (
@@ -120,7 +119,7 @@ SPEC = RobotSpec(
     com_body="waist_yaw_link",
     com_range=((-0.025, 0.025), (-0.05, 0.05), (-0.05, 0.05)),
     robot_cfg=get_robot_cfg,
-    motion_dir=MOTION_DIR,
+    motion_dir=None,
     motion_glob="*.npz",
     load_motion=load_npz,
     mirror_sign=mirror_signs(_M, JOINT_NAMES),

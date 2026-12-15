@@ -26,6 +26,7 @@ algo:
 manager_env:
   commands:
     motion:
+      motion_dir: data/rp1_motions
       num_future_frames: 10
       dt_future_ref_frames: 0.02
   observations:

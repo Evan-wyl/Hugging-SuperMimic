@@ -20,6 +20,9 @@ uv sync --extra token --extra export
 You can pass just `--extra token` for FSQ or `--extra export` for ONNX export.
 
 Use the same 50 Hz motion library as the PartyMimic baseline. The `g1mj` robot uses the G1 asset supplied by mjlab.
+The G1 experiment files default to `data/lafan1_g1`, and the RP1 and RP1H experiment
+files default to `data/rp1_motions`. These paths are relative to the project root.
+Set `manager_env.commands.motion.motion_dir` to use another library.
 
 ```bash
 uv run python -m supermimic.train exp=tracking/g1_joint \
@@ -235,6 +238,22 @@ directory per run and reserve the GPU for comparisons used to judge throughput.
 uv run python -m supermimic.data_process.prep_motions --help
 uv run python -m supermimic.data_process.motion_prior /path/to/g1_npz /path/to/prior.npz --robot g1mj
 ```
+
+To rebuild a G1 BONES-SEED subset, use the extracted root containing `g1/csv` and
+the BONES-SEED metadata. Feature extraction runs on CPU and selection uses CUDA.
+
+```bash
+uv run python -m supermimic.data_process.bones_subset feat \
+  /path/to/bones results/g1_subset/features.npz --meta /path/to/seed_metadata_v004.csv --workers 8
+uv run python -m supermimic.data_process.bones_subset select \
+  results/g1_subset/features.npz results/g1_subset/sources.txt --n 10000 --k 16384 --iters 25 --tau 0.5
+uv run python -m supermimic.data_process.prep_motions --format bones --src /path/to/bones \
+  --list results/g1_subset/sources.txt --out supermimic/data/motions/g1_subset --lean --workers 8
+```
+
+For Parquet metadata, use `uv run --extra data` in the `feat` command.
+To use the fixed PartyMimic subset, pass `--list manifests/bones_seed_div10k.txt`
+to the conversion command.
 
 To build RP1 BONES from converted 50 Hz G1 BONES NPZs, set `HHT` to an
 installed human-humanoid-tools checkout. Put the G1 meshes under `supermimic/data/g1_description/meshes`

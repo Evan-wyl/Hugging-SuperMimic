@@ -65,8 +65,11 @@ for path, checkpoint in zip(args.ckpts, cks, strict=True):
         if checkpoint["args"].get(key, default) != signature[key]:
             parser.error(f"{path} differs in {key}; compare checkpoints with a shared evaluation contract")
 robot = get_robot(args.robot or signature["robot"])
+motion_dir = args.motion_dir or robot.motion_dir or training_args.get("motion_dir")
+if not motion_dir:
+    parser.error("no motion directory in the checkpoint; set --motion_dir")
 kin = Kinematics(robot, dev)
-motion = MotionLib.from_dir(args.motion_dir or robot.motion_dir, robot, kin, dev)
+motion = MotionLib.from_dir(motion_dir, robot, kin, dev)
 motion.set_interface(signature["interface"], robot.tracked_bodies, signature["obs_err"])
 reference = ReferenceObservation.from_args(training_args, "tokenizer", robot.num_joints)
 mdp = MDP(kin, motion, torch.tensor(robot.default_joint_pos_list(), device=dev), XiLayout(robot, dev).dim, robot.sensing,

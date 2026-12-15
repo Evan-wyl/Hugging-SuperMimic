@@ -26,7 +26,7 @@ parser.add_argument("--run_dir", type=str, required=True)
 parser.add_argument("--watch", action="store_true")
 parser.add_argument("--ckpt", type=str, default=None, help="evaluate one checkpoint")
 parser.add_argument("--record", type=str, default=None, help="save trajectories (npz) for rendering")
-parser.add_argument("--motion_dir", type=str, default=None, help="defaults to the robot's motion directory")
+parser.add_argument("--motion_dir", type=str, default=None, help="defaults to the robot or training run's motion directory")
 parser.add_argument("--encoder", default="reference", help="named reference encoder to evaluate")
 parser.add_argument("--every", type=int, default=1, help="evaluate every n-th checkpoint")
 parser.add_argument("--dr_from", type=str, default=None, help="evaluate under this robot's training randomization ('self': own)")
@@ -89,8 +89,6 @@ robot = get_robot(args.robot)
 if args.dr_from:
     robot = transfer_dr(robot, robot if args.dr_from == "self" else get_robot(args.dr_from), args.dr_parts)
     print("pd_gain_scale on this robot:", robot.dr.pd_gain_scale)
-kin = Kinematics(robot, dev)
-motion = MotionLib.from_dir(args.motion_dir or robot.motion_dir, robot, kin, dev)
 _run_dir = os.path.dirname(args.ckpt) if args.ckpt else args.run_dir
 _args_json = os.path.join(_run_dir, "args.json")
 if os.path.exists(_args_json):
@@ -99,11 +97,16 @@ elif args.ckpt:
     _run_args = torch.load(args.ckpt, map_location="cpu", weights_only=True)["args"]
 else:
     _run_args = {}
+motion_dir = args.motion_dir or robot.motion_dir or _run_args.get("motion_dir")
+if not motion_dir:
+    parser.error("no motion directory in the run; set --motion_dir")
+kin = Kinematics(robot, dev)
+motion = MotionLib.from_dir(motion_dir, robot, kin, dev)
 motion.set_interface(_run_args.get("interface", "joint"), robot.tracked_bodies, _run_args.get("obs_err") or "none")
 terrain.enabled = bool(_run_args.get("terrain"))
 grip.enabled = bool(_run_args.get("grip"))  # --grip policies: hold flag 0 throughout (no holds)
 if terrain.enabled:
-    print(f"terrain: {motion.set_terrain(args.motion_dir or robot.motion_dir)} of {len(motion.names)} clips", flush=True)
+    print(f"terrain: {motion.set_terrain(motion_dir)} of {len(motion.names)} clips", flush=True)
 mdp = MDP(kin, motion, torch.tensor(robot.default_joint_pos_list(), device=dev), XiLayout(robot, dev).dim, robot.sensing,
           observation_terms=_run_args.get("observation_terms"),
           policy_observations=load_policy_observation_group(

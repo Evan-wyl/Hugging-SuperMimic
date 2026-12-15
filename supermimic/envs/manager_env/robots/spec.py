@@ -39,7 +39,7 @@ class RobotSpec:
     """Body whose center of mass is randomized (part of the sim context xi)."""
     com_range: tuple[tuple[float, float], tuple[float, float], tuple[float, float]]
     robot_cfg: Callable[[], EntityCfg]
-    motion_dir: str
+    motion_dir: str | None
     motion_glob: str
     load_motion: Callable[[str], MotionArrays]
     dr: DomainRandCfg = field(default_factory=DomainRandCfg)

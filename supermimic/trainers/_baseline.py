@@ -63,19 +63,22 @@ args.dr_torsion = torsion_range_option(args.robot, args.dr_torsion)
 os.makedirs(args.log_dir, exist_ok=True)
 
 robot = configured_randomization(instantiate(environment.robot), args, event_functions)
+motion_dir = args.motion_dir or robot.motion_dir
+if not motion_dir:
+    raise ValueError("Set manager_env.commands.motion.motion_dir in the training recipe")
 J = robot.num_joints
 kin = Kinematics(robot, dev)
-if args.terrain and not os.path.exists(os.path.join(args.motion_dir or robot.motion_dir, "terrain.json")):
+if args.terrain and not os.path.exists(os.path.join(motion_dir, "terrain.json")):
     from supermimic.data_process.terrain_infer import build as build_terrain
 
-    print("terrain_infer:", json.dumps(build_terrain(args.motion_dir or robot.motion_dir, args.robot)), flush=True)
+    print("terrain_infer:", json.dumps(build_terrain(motion_dir, args.robot)), flush=True)
 policy_observations = build_observation_group("policy", environment.observations.policy)
 critic_observations = build_observation_group("critic", environment.observations.critic)
 motion_config = build_command_group(environment.commands).motion
 tracking_command = TrackingCommand(motion_config, robot, kin, dev, args.obs_err)
 motion = tracking_command.motion
 if args.terrain:
-    print(f"terrain: {motion.set_terrain(args.motion_dir or robot.motion_dir)} of {len(motion.names)} clips", flush=True)
+    print(f"terrain: {motion.set_terrain(motion_dir)} of {len(motion.names)} clips", flush=True)
 layout = XiLayout(robot, dev)
 normalize_xi = layout.normalize
 _s = args.std_scale

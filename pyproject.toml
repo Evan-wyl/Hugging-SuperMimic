@@ -19,6 +19,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+data = ["pyarrow"]
 export = ["onnx", "onnxruntime"]
 token = ["vector-quantize-pytorch>=1.32,<2"]
 

@@ -288,9 +288,12 @@ def main() -> None:
 
     kin = Kinematics(SPEC, "cpu")
     # a few clips of the training library are enough for the checks
-    md = Path(args.get("motion_dir") or SPEC.motion_dir)
-    if not md.is_dir():  # trained on another machine
-        md = Path(os.environ.get("MOTION_DIR", SPEC.motion_dir))
+    motion_dir = args.get("motion_dir") or SPEC.motion_dir
+    if not motion_dir or not Path(motion_dir).is_dir():  # trained on another machine
+        motion_dir = os.environ.get("MOTION_DIR") or SPEC.motion_dir
+    if not motion_dir:
+        raise SystemExit("no motion directory for the export checks; set MOTION_DIR")
+    md = Path(motion_dir)
     files, loader = sorted(md.glob(SPEC.motion_glob))[:8], SPEC.load_motion
     if not files:
         files, loader = sorted(md.glob("*.npz"))[:8], load_npz
