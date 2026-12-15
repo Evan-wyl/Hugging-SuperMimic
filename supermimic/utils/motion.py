@@ -155,7 +155,7 @@ class MotionLib:
     def from_dir(path: str | None, robot: RobotSpec, kin: Kinematics, device: str) -> MotionLib:
         if not path:
             raise ValueError(f"No motion directory configured for {robot.name}")
-        files = sorted(glob.glob(os.path.join(path, robot.motion_glob)))
+        files = sorted(glob.glob(os.path.join(path, robot.motion_glob), recursive=True))
         if not files:  # humanoid_s0 motion library: npz clips of world body states, pelvis first
             return MotionLib(sorted(glob.glob(os.path.join(path, "*.npz"))), kin, device, load_npz)
         return MotionLib(files, kin, device, robot.load_motion)
