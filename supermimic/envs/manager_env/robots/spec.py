@@ -51,6 +51,8 @@ class RobotSpec:
     """MuJoCo-Warp constraint / contact capacity per world."""
     mirror_sign: tuple[float, ...] | None = None
     """Sign of each joint under the left-right mirror (joint_names order); None: flip roll and yaw joints (G1 axes)."""
+    lazy_fk_frames: int | None = None
+    """Evaluate reference body states on demand above this many frames, or use the motion library default."""
 
     @property
     def num_joints(self) -> int:

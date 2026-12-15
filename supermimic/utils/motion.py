@@ -38,8 +38,10 @@ OBS_ERRS = ("none", "kp")
 
 
 def sparse5_bodies(tracked: tuple[str, ...]) -> list[int]:
-    """Tracked-body indices of pelvis, head, left / right wrist, left / right ankle. Neither robot has a head link: the
-    head is rigid on the torso (G1 torso_link, RP1 waist_yaw_link, whose mesh carries the head)."""
+    """Tracked-body indices of pelvis, torso, left / right wrist, and left / right ankle.
+
+    Torso orientation serves as the head orientation reference.
+    """
     head = next(n for n in ("waist_yaw_link", "torso_link") if n in tracked)
     wrist = [n for n in tracked if "_wrist_" in n]
     names = [tracked[0], head, *(next(n for n in wrist if n.startswith(s)) for s in ("left", "right")),
@@ -48,7 +50,8 @@ def sparse5_bodies(tracked: tuple[str, ...]) -> list[int]:
 
 
 class MotionLib:
-    def __init__(self, files: list[str], kin: Kinematics, device: str, load_motion: Callable[[str], MotionArrays]):
+    def __init__(self, files: list[str], kin: Kinematics, device: str, load_motion: Callable[[str], MotionArrays],
+                 *, lazy_fk_frames: int | None = None):
         self.device = device
         self.reference_stride = 1
         self.reference_start = 1
@@ -94,7 +97,8 @@ class MotionLib:
         self.kin = kin
         lazy = os.environ.get("PM_LAZY_FK")
         # tracked-body states take 1.3 KB per frame (G1): large libraries recompute them from the root and joints
-        self.lazy_fk = self.num_frames > LAZY_FK_FRAMES if lazy is None else lazy == "1"
+        threshold = LAZY_FK_FRAMES if lazy_fk_frames is None else lazy_fk_frames
+        self.lazy_fk = self.num_frames > threshold if lazy is None else lazy == "1"
         if self.lazy_fk:
             self.body_p, self.body_R, self.body_v, self.body_w = (_LazyBodies(self, k) for k in range(4))
         else:
@@ -156,9 +160,13 @@ class MotionLib:
         if not path:
             raise ValueError(f"No motion directory configured for {robot.name}")
         files = sorted(glob.glob(os.path.join(path, robot.motion_glob), recursive=True))
+        loader = robot.load_motion
         if not files:  # humanoid_s0 motion library: npz clips of world body states, pelvis first
-            return MotionLib(sorted(glob.glob(os.path.join(path, "*.npz"))), kin, device, load_npz)
-        return MotionLib(files, kin, device, robot.load_motion)
+            files = sorted(glob.glob(os.path.join(path, "*.npz")))
+            loader = load_npz
+        if not files:
+            raise FileNotFoundError(f"No motion clips for {robot.name} in {path}")
+        return MotionLib(files, kin, device, loader, lazy_fk_frames=robot.lazy_fk_frames)
 
     def set_ref_contact(self, feet: list[int], margin: float = 0.015, vmax: float = 0.5, q: float = 0.05) -> None:
         """Speed-branch reference foot contact (num_frames, len(feet)): height below the clip's own floor (the
