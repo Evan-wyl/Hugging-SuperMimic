@@ -302,21 +302,36 @@ def reference_frame_width(interface: str, joint_count: int) -> int:
 
 def reference_goal(motion, f: torch.Tensor, frames: torch.Tensor) -> torch.Tensor:
     """Build joint or sparse5 features in the current reference frame's heading."""
-    inverse_heading = yaw_mat(motion.root_R[f]).transpose(-1, -2).unsqueeze(1)
     if motion.interface == "sparse5":
-        point_heading = inverse_heading.unsqueeze(2)
-        positions = mv3(point_heading, motion.kp_p[frames] - motion.root_p[f][:, None, None])
-        orientations = mat_to_6d(mm3(point_heading, motion.kp_R[frames]))
-        limbs = torch.cat((positions[:, :, 2:], orientations[:, :, 2:]), -1).flatten(-2)
-        features = torch.cat((positions[:, :, 0], orientations[:, :, 0], orientations[:, :, 1], limbs), -1)
+        return reference_sparse5(motion, f, frames)
+    inverse_heading = yaw_mat(motion.root_R[f]).transpose(-1, -2).unsqueeze(1)
+    positions = mv3(inverse_heading, motion.root_p[frames] - motion.root_p[f].unsqueeze(1))
+    orientations = mat_to_6d(mm3(inverse_heading, motion.root_R[frames]))
+    features = torch.cat(
+        (positions, orientations, motion.root_v_local[frames], motion.root_w_local[frames],
+         motion.q[frames], motion.qd[frames] * 0.1),
+        -1,
+    )
+    return features.reshape(f.shape[0], -1)
+
+
+def reference_sparse5(motion, f: torch.Tensor, frames: torch.Tensor) -> torch.Tensor:
+    """Sparse keypoint observations without requiring the sparse5 control interface."""
+    inverse_heading = yaw_mat(motion.root_R[f]).transpose(-1, -2)[:, None, None]
+    if motion.kp is None:
+        indices = motion.keypoint_indices()
+        if motion.lazy_fk:
+            positions, orientations, *_ = motion.bodies(frames)
+            point_p, point_R = positions[..., indices, :], orientations[..., indices, :, :]
+        else:
+            point_p = motion.body_p[frames.unsqueeze(-1), indices]
+            point_R = motion.body_R[frames.unsqueeze(-1), indices]
     else:
-        positions = mv3(inverse_heading, motion.root_p[frames] - motion.root_p[f].unsqueeze(1))
-        orientations = mat_to_6d(mm3(inverse_heading, motion.root_R[frames]))
-        features = torch.cat(
-            (positions, orientations, motion.root_v_local[frames], motion.root_w_local[frames],
-             motion.q[frames], motion.qd[frames] * 0.1),
-            -1,
-        )
+        point_p, point_R = motion.kp_p[frames], motion.kp_R[frames]
+    positions = mv3(inverse_heading, point_p - motion.root_p[f][:, None, None])
+    orientations = mat_to_6d(mm3(inverse_heading, point_R))
+    limbs = torch.cat((positions[:, :, 2:], orientations[:, :, 2:]), -1).flatten(-2)
+    features = torch.cat((positions[:, :, 0], orientations[:, :, 0], orientations[:, :, 1], limbs), -1)
     return features.reshape(f.shape[0], -1)
 
 
@@ -357,6 +372,19 @@ class ReferenceObservation:
     @classmethod
     def from_args(cls, args, group, joint_count):
         return cls(reference_config(args, group), args.get("interface", "joint"), joint_count)
+
+    def columns(self, names: tuple[str, ...]) -> tuple[int, ...]:
+        """Return the columns for the requested terms, retaining time-major order."""
+        if not names or len(names) != len(set(names)) or not set(names) <= set(self.names):
+            raise ValueError(f"Invalid reference terms {names}. Available terms are {self.names}")
+        slices = {}
+        frame_width = 0
+        for name, width in zip(self.names, self.widths, strict=True):
+            width //= self.window.count
+            slices[name] = range(frame_width, frame_width + width)
+            frame_width += width
+        return tuple(frame * frame_width + col for frame in range(self.window.count)
+                     for name in names for col in slices[name])
 
     def _term(self, index, motion, f, frames, state=None):
         func = self.functions[index]

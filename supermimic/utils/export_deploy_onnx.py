@@ -40,7 +40,8 @@ from supermimic.envs.manager_env.mdp.observations import (
 )
 from supermimic.utils.motion import CONTROL_DT, MotionLib, load_npz
 from supermimic.utils.timing import reference_window
-from supermimic.models.networks import Policy, policy_kwargs
+from supermimic.models.networks import Policy
+from supermimic.trainers.entry import build_policy, require_policy_architecture
 from supermimic.envs.manager_env.robots.spec import get_robot
 from supermimic.utils.rotations import mat_to_6d, mat_to_quat, mm3, mv3, quat_to_mat, quat_to_rotvec, so3_log, yaw_mat
 from supermimic.utils.deploy_yaml import build_blink, build_blink_robot, build_sparse5
@@ -167,12 +168,10 @@ def load(ckpt: str) -> tuple[Policy, dict]:
     global SPEC, P
     ck = torch.load(ckpt, map_location="cpu", weights_only=False)
     a = ck["args"]
+    require_policy_architecture(a)
     grip.enabled = bool(a.get("grip", False))  # the hold flag in the observation (mdp.obs_dim)
     SPEC = get_robot(a.get("robot", "g1"))
     P = 3 * len(SPEC.joint_names) + 6
-    if a.get("wm_contact", 0) or a.get("pi_arch", "mlp") != "mlp":
-        raise SystemExit("unsupported policy architecture")
-    widths = lambda key, default: tuple(int(x) for x in a.get(key, default).split(","))  # noqa: E731
     J = len(SPEC.joint_names)
     interface = a.get("interface", "joint")
     config = reference_config(a, "tokenizer")
@@ -187,8 +186,7 @@ def load(ckpt: str) -> tuple[Policy, dict]:
     terms = tuple(a.get("observation_terms", {}).get("policy", POLICY_TERMS))
     _, columns = policy_layout(J, interface, a.get("obs_err", "none"), terms)
     validate_policy_layout(a, columns, reference)
-    pi = Policy(len(columns), goal_dim, J, hist=a["hist"], enc_hidden=widths("enc_hidden", "2048,1024,512,256"),
-                dec_hidden=widths("dec_hidden", "2048,1024,512,256"), **policy_kwargs(a, SPEC))
+    pi = build_policy(a, SPEC, len(columns), goal_dim)
     pi.load_state_dict(ck["pi"])
     return pi.eval(), a
 

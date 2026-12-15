@@ -1,0 +1,5 @@
+reference_keypoints:
+  _target_: supermimic.envs.manager_env.mdp.observations.ReferenceObservationTermCfg
+  func: supermimic.envs.manager_env.mdp.observations:reference_sparse5
+  frame_width: 51
+  requires_state: false

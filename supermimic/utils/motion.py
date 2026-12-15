@@ -207,6 +207,9 @@ class MotionLib:
             else:
                 self.kp_p, self.kp_R = self.body_p[:, self.kp].contiguous(), self.body_R[:, self.kp].contiguous()
 
+    def keypoint_indices(self) -> list[int]:
+        return sparse5_bodies(tuple(self.kin.body_names[i] for i in self.kin.tracked_idx))
+
     def goal_dim(self, K: int) -> int:
         from supermimic.envs.manager_env.mdp.observations import reference_frame_width
 

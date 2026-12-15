@@ -8,7 +8,7 @@ import math
 from omegaconf import DictConfig, ListConfig, OmegaConf
 
 from supermimic.trainers.arguments import parser
-from supermimic.trainers.entry import build_observation_group, configured_terms, resolve_term
+from supermimic.trainers.entry import build_observation_group, configured_terms
 from supermimic.envs.manager_env.mdp.observations import (
     REFERENCE_GOAL, ReferenceWindow, default_observation_function, reference_term_path, validate_terms,
 )
@@ -43,9 +43,9 @@ _RUNTIME_FIELDS = {
     "manager_env.observations.policy.history_length",
     "manager_env.observations.policy.enable_corruption",
     "algo.config.actor.backbone",
-    "algo.config.actor.decoders",
+    "algo.config.aux_losses.kinematic_reconstruction",
+    "algo.config.aux_losses.latent_alignment",
     "algo.config.actor.running_mean_std",
-    "algo.config.tokenizer.module_config_dict",
     "algo.config.critic.backbone",
     "algo.config.critic.running_mean_std",
     "algo.config.world_model.params.module_config_dict",
@@ -229,16 +229,18 @@ def trainer_arguments(config: DictConfig) -> argparse.Namespace:
 
     defaults = vars(parser.parse_args([]))
     model = config.algo.config
-    actor, tokenizer = model.actor, model.tokenizer
-    decoder = actor.decoders.dyn.params
-    encoder_layers = tokenizer.module_config_dict.layer_config
+    backbone = model.actor.backbone
+    encoder = backbone.encoders.reference
+    decoder = backbone.decoders.dyn.params
+    encoder_layers = encoder.module_config_dict.layer_config
     fields = dict(_fields(config))
     fields.update(
         hist=history_length,
+        ref_enc=encoder.ref_enc,
         enc_hidden=encoder_layers.get("hidden_dims", defaults["enc_hidden"]),
         dec_hidden=decoder.module_config_dict.layer_config.hidden_dims,
         wm_hidden=model.world_model.params.module_config_dict.layer_config.hidden_dims,
-        xattn_dim=(tokenizer.module_config_dict.output_dim[0] if tokenizer.ref_enc == "xattn"
+        xattn_dim=(encoder.module_config_dict.output_dim[0] if encoder.ref_enc == "xattn"
                    else defaults["xattn_dim"]),
         xattn_heads=encoder_layers.get("heads", defaults["xattn_heads"]),
     )
@@ -305,26 +307,15 @@ def trainer_arguments(config: DictConfig) -> argparse.Namespace:
         raise ValueError("The joint reference-action residual requires a single reference_goal term")
     if any(length != history_length for length in history.values()):
         args.policy_history_lengths = history
-    from supermimic.models.networks import DEFAULT_DECODER_TARGET
-
     for name in ("actor", "critic"):
         if type(model[name].running_mean_std) is not bool:
             raise ValueError(f"algo.config.{name}.running_mean_std must be true or false")
     args.network_architecture = {
         name: OmegaConf.to_container(model[name], resolve=True)
-        for name in ("actor", "critic", "tokenizer")
+        for name in ("actor", "critic")
     }
     args.network_architecture["world_model"] = OmegaConf.to_container(model.world_model.params, resolve=True)
 
-    decoder_target = decoder._target_.replace(":", ".", 1)
-    if decoder_target != DEFAULT_DECODER_TARGET:
-        resolve_term(decoder_target)
-        args.decoder_target = decoder_target
-    encoder_target = tokenizer._target_.replace(":", ".", 1)
-    default_encoder = "XAttnEncoder" if args.ref_enc == "xattn" else "mlp"
-    if encoder_target != f"supermimic.models.networks.{default_encoder}":
-        resolve_term(encoder_target)
-        args.encoder_target = encoder_target
     for name in ("std_scale", "body_pos_std", "body_ori_std", "body_linvel_std", "body_angvel_std",
                  "root_pos_std", "root_ori_std", "term_height_soft_width", "term_tilt_soft_width"):
         value = getattr(args, name)

@@ -1,0 +1,4 @@
+latent_alignment:
+  func: supermimic.trainers.aux_losses:latent_alignment
+  params:
+    weight: 1.0

@@ -1,0 +1,33 @@
+# @package _global_
+defaults:
+  - /algo: differentiable_imagination
+  - /manager_env: base_env
+  - /aux_losses@algo.config.aux_losses: [tracking/base, terms/kinematic_reconstruction, terms/latent_alignment]
+  - /sampling: default
+  - /actor_critic/encoders@algo.config.actor.backbone.encoders.keypoints: keypoints_mlp
+  - /actor_critic/decoders@algo.config.actor.backbone.decoders.kin: kin_mlp
+  - /actor_critic/quantizers@algo.config.actor.backbone.quantizer: fsq
+  - override /manager_env/observations/tokenizer: joint_and_keypoints
+  - _self_
+
+experiment_name: g1_universal_token
+num_envs: 4096
+actor_prop_history_length: 10
+actor_actions_history_length: 10
+
+algo:
+  config:
+    actor:
+      backbone:
+        encoders:
+          reference:
+            inputs: [reference_goal]
+        encoder_sample_probs:
+          reference: 1.0
+          keypoints: 1.0
+
+manager_env:
+  commands:
+    motion:
+      num_future_frames: 10
+      dt_future_ref_frames: 0.02

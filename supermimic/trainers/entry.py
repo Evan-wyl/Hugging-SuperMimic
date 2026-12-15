@@ -12,6 +12,36 @@ def build_component(config, *args, **kwargs):
     return get_method(config._target_)(*args, **kwargs)
 
 
+def require_policy_architecture(arguments):
+    """Read the configured architecture used by current SuperMimic checkpoints."""
+    architecture = arguments.get("network_architecture") or {}
+    backbone = architecture.get("actor", {}).get("backbone", {})
+    if "encoders" not in backbone or "decoders" not in backbone:
+        raise ValueError("Expected a SuperMimic checkpoint with actor.backbone.encoders and decoders")
+    return architecture
+
+
+def build_policy(arguments, robot, obs_dim, goal_dim):
+    """Build the same policy for training, checkpoint evaluation, and export."""
+    from supermimic.models.networks import policy_kwargs
+
+    architecture = require_policy_architecture(arguments)
+    actor = architecture["actor"]
+    backbone = actor["backbone"]
+    kwargs = policy_kwargs(arguments, robot)
+    inputs = {name: tuple(spec["inputs"]) for name, spec in backbone["encoders"].items() if "inputs" in spec}
+    kin = backbone["decoders"].get("kin")
+    if inputs or kin is not None:
+        from supermimic.envs.manager_env.mdp.observations import ReferenceObservation
+
+        reference = ReferenceObservation.from_args(arguments, "tokenizer", robot.num_joints)
+        kwargs["encoder_columns"] = {name: reference.columns(terms) for name, terms in inputs.items()}
+        if kin is not None:
+            kwargs["kinematic_columns"] = reference.columns(tuple(kin["outputs"]))
+    constructor = resolve_term(actor["_target_"])
+    return constructor(obs_dim, goal_dim, robot.num_joints, hist=arguments["hist"], architecture=architecture, **kwargs)
+
+
 def configured_terms(group):
     return {name: term for name, term in group.items() if isinstance(term, DictConfig)}
 

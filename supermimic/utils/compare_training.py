@@ -31,8 +31,8 @@ COMPACT = {
     "wm_window": ("algo.config.world_model_update.window", 4),
     "wm_batches": ("algo.config.world_model_update.batches", 1),
     "wm_batch": ("algo.config.world_model_update.batch_size", 64),
-    "dec_hidden": ("algo.config.actor.decoders.dyn.params.module_config_dict.layer_config.hidden_dims", [128, 128]),
-    "enc_hidden": ("algo.config.tokenizer.module_config_dict.layer_config.hidden_dims", [128, 128]),
+    "dec_hidden": ("algo.config.actor.backbone.decoders.dyn.params.module_config_dict.layer_config.hidden_dims", [128, 128]),
+    "enc_hidden": ("algo.config.actor.backbone.encoders.reference.module_config_dict.layer_config.hidden_dims", [128, 128]),
     "pi_batch": ("algo.config.policy_update.pi_batch", 64),
     "critic_epochs": ("algo.config.critic_update.critic_epochs", 1),
     "critic_minibatches": ("algo.config.critic_update.critic_minibatches", 2),
@@ -270,6 +270,16 @@ def check_training_args(out):
         raise ValueError(f"Training settings differ. See {out / 'argument_mismatches.json'}")
 
 
+def evaluate_checkpoint(name, checkpoint, args, root, out, cache):
+    """Use the native evaluator for the repository that trained the checkpoint."""
+    cwd, source = (args.baseline_root, args.baseline_root / "src") if name == "partymimic" else (root, root)
+    command = [sys.executable, "-m", f"{name}.evaluate", "--robot", "g1mj",
+               "--run_dir", str(Path(checkpoint["path"]).parent), "--ckpt", checkpoint["path"],
+               "--motion_dir", str(args.heldout_motions), "--out", str(out)]
+    run(command, cwd, child_env(source, cache), out.with_suffix(".log"))
+    return json.loads(out.read_text())
+
+
 def markdown(report):
     def display(value):
         return "unavailable" if value is None else f"{value:.3f}"
@@ -284,16 +294,15 @@ def markdown(report):
         values = (timing["elapsed_s"], timing["steady_env_steps_per_s"], timing["sampled_peak_gpu_mib"])
         lines.append(f"| {name} | " + " | ".join(map(display, values)) + " |")
     lines.extend([
-        "", "| Env steps | Trainer | Checkpoint train s | Normalized return | Failed clips | Body position cm | Joint angle deg |",
-        "|---:|---|---:|---:|---:|---:|---:|",
+        "", "| Env steps | Trainer | Checkpoint train s | Normalized return | Failed clips |",
+        "|---:|---|---:|---:|---:|",
     ])
     for pair in report["aligned_checkpoints"]:
         for name, result in pair["runs"].items():
             metrics = result["metrics"]
             lines.append(
                 f"| {pair['env_steps']} | {name} | {result['training_s']:.2f} | "
-                f"{metrics['norm_return']:.6f} | {metrics['n_failed']} | "
-                f"{metrics['body_pos_cm']:.3f} | {metrics['joint_deg']:.3f} |"
+                f"{metrics['norm_return']:.6f} | {metrics['n_failed']} |"
             )
     return "\n".join(lines) + "\n"
 
@@ -351,17 +360,11 @@ def main():
     for key in ("steady_start_env_steps", "steady_end_env_steps"):
         if report["training"]["partymimic"][key] != report["training"]["supermimic"][key]:
             raise ValueError("The two trainers used different environment-step intervals to measure throughput")
-    eval_env = child_env(root, None)
     for steps in aligned_steps:
         entries = {name: indices[name][steps] for name in order}
-        prefix = out / f"eval_{steps}"
-        command = [sys.executable, "-m", "supermimic.utils.eval_metrics",
-                   *(entry["path"] for entry in entries.values()),
-                   "--motion_dir", str(args.heldout_motions), "--out", str(prefix)]
-        run(command, root, eval_env, prefix.with_suffix(".log"))
-        metrics = json.loads(prefix.with_suffix(".json").read_text())
-        for entry in entries.values():
-            entry["metrics"] = metrics[entry["path"]]
+        for name, entry in entries.items():
+            cache = out / "cache" / name if args.cache_mode == "isolated" else None
+            entry["metrics"] = evaluate_checkpoint(name, entry, args, root, out / f"eval_{steps}_{name}.json", cache)
         report["aligned_checkpoints"].append({"env_steps": steps, "runs": entries})
         write_json(out / "report.json", report)
     if args.target_return is not None:

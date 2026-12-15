@@ -4,7 +4,22 @@ The training package ports PartyMimic's mjlab/MuJoCo Warp simulation, differenti
 
 ## Train
 
-On Linux with a CUDA 12.8 capable NVIDIA driver, install the dependencies with `uv sync`. Use the same 50 Hz motion library as the PartyMimic baseline. The `g1mj` robot uses the G1 asset supplied by mjlab.
+On Linux with a CUDA 12.8 capable NVIDIA driver, run this from the project root.
+
+```bash
+uv sync
+```
+
+The four standard tracking recipes use the base dependencies. To also install FSQ support
+for the universal-token recipe and ONNX export tools, run:
+
+```bash
+uv sync --extra token --extra export
+```
+
+You can pass just `--extra token` for FSQ or `--extra export` for ONNX export.
+
+Use the same 50 Hz motion library as the PartyMimic baseline. The `g1mj` robot uses the G1 asset supplied by mjlab.
 
 ```bash
 uv run python -m supermimic.train exp=tracking/g1_joint \
@@ -64,7 +79,7 @@ uv run python -m supermimic.train exp=tracking/g1_joint --cfg job
 
 The shared action decoder is defined in `actor_critic/decoders/dyn_mlp.yaml`.
 Its `module_config_dict.layer_config.hidden_dims` sets the hidden widths.
-Select the attention tokenizer with `actor_critic/encoders@algo.config.tokenizer=xattn`.
+Select the attention tokenizer with `actor_critic/encoders@algo.config.actor.backbone.encoders.reference=xattn`.
 
 The world model is selected from `world_model/structured_mlp.yaml`. Its
 network target and architecture live under `algo.config.world_model.params`.
@@ -79,7 +94,26 @@ the world model's update batch size.
 
 To resume, set `run.resume` to the previous run's `last.pt` and reuse its output directory and recipe. Use `run.init` to initialize a new run from an existing full checkpoint. The run stores the resolved Hydra configuration. Checkpoints keep the original
 flat training arguments and include the configured architecture so evaluation
-and ONNX export can reconstruct the policy.
+and ONNX export can reconstruct the policy. Load checkpoints saved with the configured
+`actor.backbone.encoders` and `actor.backbone.decoders` layout.
+
+### G1 universal-token experiment
+
+`tracking/g1_universal_token` trains one dynamics decoder with two reference encoders. The
+`reference` encoder uses the joint reference window and `keypoints` uses the sparse keypoint
+window. Each rollout selects an encoder according to `actor.backbone.encoder_sample_probs`.
+Both use a shared FSQ, and the shared kinematic decoder reconstructs the normalized joint
+reference window from both encoders' tokens. The auxiliary terms for reconstruction and
+pre-quantization latent alignment live under `algo.config.aux_losses`.
+
+```bash
+uv run --extra token python -m supermimic.train exp=tracking/g1_universal_token \
+  manager_env.commands.motion.motion_dir=/path/to/motions run.log_dir=logs/g1_token
+uv run --extra token python -m supermimic.evaluate --run_dir logs/g1_token \
+  --ckpt logs/g1_token/last.pt --encoder keypoints --out logs/g1_token/keypoints_eval.json
+```
+
+Use `--encoder reference` to evaluate the joint reference branch with the same checkpoint.
 
 ### Project-page recipe with a motion prior
 
@@ -149,15 +183,9 @@ uv run python -m supermimic.evaluate --run_dir logs/g1_joint --motion_dir /path/
 
 ## Compare with PartyMimic
 
-Evaluate the matching migration and baseline checkpoints on the same held-out motion directory:
-
-```bash
-uv run python -m supermimic.utils.eval_metrics \
-  /path/to/partymimic/last.pt logs/g1_joint/last.pt \
-  --motion_dir /path/to/heldout_npz --out results/g1_joint
-```
-
-Use checkpoint environment-step counts and the training CSV logs to align the runs.
+Use each repository's native evaluator on the same held-out motion directory.
+Align the runs by checkpoint environment-step counts and the training CSV logs.
+For detailed tracking metrics across SuperMimic checkpoints, use `supermimic.utils.eval_metrics`.
 
 ### Run paired G1 training
 
@@ -182,7 +210,8 @@ Build that prior from the same training directory passed to both trainers.
 The compact preset reduces the networks,
 rollout length, and batches for local verification. The comparison checks
 the shared saved training arguments and evaluates pairs of checkpoints at
-identical cumulative environment steps using the same deterministic evaluator.
+identical cumulative environment steps using each repository's native deterministic evaluator.
+The paired report compares normalized returns and failed clip counts.
 
 Each output directory contains the command and motion manifests, training
 and evaluation logs, per-checkpoint metrics, and a combined report in JSON and

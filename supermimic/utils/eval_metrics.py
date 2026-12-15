@@ -40,8 +40,7 @@ from supermimic.utils.timing import CONTROL_DT
 from supermimic.envs.manager_env.mdp.observations import (
     POLICY_TERMS, ReferenceObservation, reference_config, validate_policy_layout,
 )
-from supermimic.trainers.entry import load_policy_observation_group
-from supermimic.models.networks import Policy, policy_kwargs
+from supermimic.trainers.entry import build_policy, load_policy_observation_group, require_policy_architecture
 from supermimic.envs.manager_env.robots.spec import get_robot
 
 CONTACT_Z = 0.045  # ankle-roll link origin height below which a foot counts as in contact (flat foot: ~0.035 m)
@@ -56,7 +55,8 @@ signature_defaults = {"robot": "g1", "interface": "joint", "obs_err": "none",
                       "dt_future_ref_frames": CONTROL_DT}
 signature = {key: training_args.get(key, default) for key, default in signature_defaults.items()}
 policy_terms = tuple(training_args.get("observation_terms", {}).get("policy", POLICY_TERMS))
-for path, checkpoint in zip(args.ckpts, cks):
+for path, checkpoint in zip(args.ckpts, cks, strict=True):
+    require_policy_architecture(checkpoint["args"])
     if tuple(checkpoint["args"].get("observation_terms", {}).get("policy", POLICY_TERMS)) != policy_terms:
         parser.error(f"{path} differs in policy observation terms")
     if reference_config(checkpoint["args"], "tokenizer") != reference_config(training_args, "tokenizer"):
@@ -79,10 +79,8 @@ FEET = [robot.tracked_bodies.index(b) for b in ("left_ankle_roll_link", "right_a
 def load_policy(ck):
     a_ = ck["args"]
     assert a_.get("interface", "joint") == motion.interface, "all checkpoints need the same --interface"
-    widths = lambda key: tuple(int(x) for x in a_.get(key, "2048,1024,512,256").split(","))  # noqa: E731
     validate_policy_layout(a_, mdp.policy_columns, reference)
-    pi = Policy(mdp.obs_dim, reference.dim, robot.num_joints, hist=a_["hist"],
-                enc_hidden=widths("enc_hidden"), dec_hidden=widths("dec_hidden"), **policy_kwargs(a_, robot)).to(dev)  # fmt: skip
+    pi = build_policy(a_, robot, mdp.obs_dim, reference.dim).to(dev)
     pi.load_state_dict(ck["pi"])
     return pi.eval()
 

@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import math
+
+from hydra.utils import get_method, instantiate
+
 import torch
 import torch.nn as nn
 
 from supermimic.envs.manager_env.mdp import terrain as terrain
 from supermimic.envs.manager_env.mdp.observations import inv_dim, invariant_features
 from supermimic.utils.rotations import mm3, mv3, so3_exp, yaw_mat
-
-
-DEFAULT_DECODER_TARGET = "supermimic.models.networks.mlp"
 
 
 def mlp(inp: int, hidden: list[int], out: int, act=nn.ELU, layer_norm: bool = False) -> nn.Sequential:
@@ -333,7 +334,7 @@ class XAttnEncoder(nn.Module):
 
 class Policy(nn.Module):
     """a = dec(enc(g), o_{t-9:t}); deterministic, latent z in R^32 bounded by tanh. ``ref_enc`` = "xattn": the latent is
-    XAttnEncoder(o_{t-9:t}, g) in R^xattn_dim instead (it depends on the state, so ``encode`` does not exist).
+    XAttnEncoder(o_{t-9:t}, g) in R^xattn_dim instead and depends on the observation history.
 
     ``ref_skip`` = (offset, q0, alpha) (--pi_ref_skip): reference-action skip connection,
     a = (q_ref(f+1) - q0) / alpha + dec(...), with q_ref(f+1) read from the raw (unnormalized) goal vector at
@@ -353,7 +354,7 @@ class Policy(nn.Module):
     def __init__(self, obs_dim: int, goal_dim: int, act_dim: int, hist: int = 10, z_dim: int = 32,
                  enc_hidden=(2048, 1024, 512, 256), dec_hidden=(2048, 1024, 512, 256), ref_skip=None,
                  ref_enc: str = "mlp", goal_frames: int = 10, xattn_dim: int = 128, xattn_heads: int = 4,
-                 obs_err: int = 0, kp_skip=None, kp_aux: int = 0, grip_est: int = 0, encoder_factory=None, decoder_factory=None, architecture=None, history_lengths=None):  # fmt: skip
+                 obs_err: int = 0, kp_skip=None, kp_aux: int = 0, grip_est: int = 0, encoder_factory=None, decoder_factory=None, architecture=None, history_lengths=None, encoder_columns=None, kinematic_columns=None):  # fmt: skip
         super().__init__()
         self.hist, self.obs_err = hist, obs_err
         base = obs_dim - obs_err
@@ -375,19 +376,40 @@ class Policy(nn.Module):
             self.ref_off = ref_skip[0]
             self.register_buffer("ref_q0", torch.tensor(ref_skip[1], dtype=torch.float32))
             self.register_buffer("ref_alpha", torch.tensor(ref_skip[2], dtype=torch.float32))
-        self.xattn = ref_enc == "xattn"
         actor = architecture["actor"] if architecture is not None else None
-        tokenizer = architecture["tokenizer"]["module_config_dict"] if architecture is not None else None
+        tokenizer, decoder, quantizer = None, None, None
+        encoder_specs, decoder_specs, sample_probs = {}, {}, None
+        encoder_columns = encoder_columns or {}
         if actor is not None:
-            backbone = actor["backbone"]["module_config_dict"]
-            check_dimensions(backbone, {"actor_obs": obs_dim * hist, "tokenizer_obs": goal_dim,
-                                        "robot_action_dim": act_dim}, obs_dim * hist + goal_dim, act_dim)
-            z_dim = backbone["latent_dim"]
+            backbone = actor["backbone"]
+            encoder_specs = backbone["encoders"]
+            decoder_specs = backbone["decoders"]
+            if set(decoder_specs) - {"dyn", "kin"}:
+                raise ValueError("Policy supports the dyn and kin decoders")
+            encoder_cfg = encoder_specs["reference"]
+            decoder_cfg = decoder_specs["dyn"]["params"]
+            sample_probs = backbone.get("encoder_sample_probs")
+            ref_enc = encoder_cfg["ref_enc"]
+            tokenizer = encoder_cfg["module_config_dict"]
+            decoder = decoder_cfg["module_config_dict"]
+            encoder_factory = get_method(encoder_cfg["_target_"].replace(":", ".", 1))
+            decoder_factory = get_method(decoder_cfg["_target_"].replace(":", ".", 1))
+            quantizer = backbone.get("quantizer")
+            dimensions = {"actor_obs": obs_dim * hist, "tokenizer_obs": goal_dim, "robot_action_dim": act_dim}
+            spec = backbone["module_config_dict"]
+            check_dimensions(spec, dimensions, obs_dim * hist + goal_dim, act_dim)
+            z_dim = spec["latent_dim"]
+        self.xattn = ref_enc == "xattn"
+        reference_width = len(encoder_columns["reference"]) if "reference" in encoder_columns else goal_dim
+        if len(encoder_specs) > 1 and (self.xattn or ref_skip is not None or kp_skip is not None):
+            raise ValueError("Multiple reference encoders require an MLP reference encoder and no reference-action residual")
         if self.xattn:
             if actor is not None and z_dim != xattn_dim:
                 raise ValueError("Actor latent width must match the attention encoder output")
             z_dim = xattn_dim
-            frame_dim = goal_dim // goal_frames
+            frame_dim = reference_width // goal_frames
+            if frame_dim * goal_frames != reference_width:
+                raise ValueError("Attention reference width must divide into whole frames")
             encoder_kwargs = {}
             if tokenizer is not None:
                 layers = tokenizer["layer_config"]
@@ -398,24 +420,58 @@ class Policy(nn.Module):
                 activation = _ACTIVATIONS[layers["activation"]]
                 if activation is not nn.SiLU:
                     encoder_kwargs["act"] = activation
-            self.enc = (encoder_factory or XAttnEncoder)(
+            encoder = (encoder_factory or XAttnEncoder)(
                 base, frame_dim, goal_frames, hist, xattn_dim, xattn_heads, **encoder_kwargs
             )
         elif tokenizer is None:
-            self.enc = (encoder_factory or mlp)(goal_dim, list(enc_hidden), z_dim)
+            encoder = (encoder_factory or mlp)(goal_dim, list(enc_hidden), z_dim)
         else:
-            self.enc = configured_mlp(tokenizer, {"tokenizer_obs": goal_dim, "latent_dim": z_dim},
-                                      goal_dim, z_dim, encoder_factory or mlp)
+            encoder = configured_mlp(tokenizer, {"tokenizer_obs": reference_width, "latent_dim": z_dim},
+                                     reference_width, z_dim, encoder_factory or mlp)
+        self.encoders = nn.ModuleDict({"reference": encoder})
+        for name, spec in encoder_specs.items():
+            if name == "reference":
+                continue
+            if spec["ref_enc"] != "mlp" or name not in encoder_columns:
+                raise ValueError(f"Encoder {name} requires an MLP and named reference inputs")
+            width = len(encoder_columns[name])
+            factory = get_method(spec["_target_"].replace(":", ".", 1))
+            self.encoders[name] = configured_mlp(spec["module_config_dict"],
+                                                 {"tokenizer_obs": width, "latent_dim": z_dim}, width, z_dim, factory)
+        for name, columns in encoder_columns.items():
+            self.register_buffer(f"columns_{name}", torch.tensor(columns), persistent=False)
+        self.encoder_names = tuple(self.encoders)
+        cdf = None
+        if len(self.encoder_names) > 1:
+            if sample_probs is None or set(sample_probs) != set(self.encoder_names):
+                raise ValueError("encoder_sample_probs must provide a weight for every encoder")
+            weights = [sample_probs[name] for name in self.encoder_names]
+            if any(not math.isfinite(w) or w < 0 for w in weights) or not any(weights):
+                raise ValueError("Encoder sampling weights must be finite and nonnegative with a positive sum")
+            cdf = torch.tensor(weights, dtype=torch.float64).cumsum(0)
+            cdf = (cdf[:-1] / cdf[-1]).float()
+        self.register_buffer("encoder_cdf", cdf, persistent=False)
         policy_features = history_width + obs_err + grip_est
-        if actor is None:
-            self.dec = (decoder_factory or mlp)(z_dim + policy_features, list(dec_hidden), act_dim)
+        if decoder is None:
+            dyn = (decoder_factory or mlp)(z_dim + policy_features, list(dec_hidden), act_dim)
         else:
             dimensions = {"latent_dim": z_dim, "policy_features": policy_features, "robot_action_dim": act_dim}
-            decoder = actor["decoders"]["dyn"]["params"]["module_config_dict"]
-            self.dec = configured_mlp(decoder, dimensions, z_dim + policy_features, act_dim, decoder_factory or mlp)
+            dyn = configured_mlp(decoder, dimensions, z_dim + policy_features, act_dim, decoder_factory or mlp)
+        self.decoders = nn.ModuleDict({"dyn": dyn})
         with torch.no_grad():
-            self.dec[-1].weight.mul_(0.01)
-            self.dec[-1].bias.zero_()
+            dyn[-1].weight.mul_(0.01)
+            dyn[-1].bias.zero_()
+        if (kin := decoder_specs.get("kin")) is not None:
+            if kinematic_columns is None:
+                raise ValueError("Kinematic decoder requires named reference outputs")
+            width = len(kinematic_columns)
+            params = kin["params"]
+            factory = get_method(params["_target_"].replace(":", ".", 1))
+            self.decoders["kin"] = configured_mlp(params["module_config_dict"],
+                                                 {"latent_dim": z_dim, "kinematic_target": width},
+                                                 z_dim, width, factory)
+            self.register_buffer("kinematic_columns", torch.tensor(kinematic_columns), persistent=False)
+        self.quantizer = instantiate(quantizer) if quantizer is not None else None
         normalize = actor is None or actor["running_mean_std"]
         self.obs_norm = RunningNorm(obs_dim, enabled=normalize)
         self.goal_norm = RunningNorm(goal_dim, enabled=normalize)
@@ -425,7 +481,23 @@ class Policy(nn.Module):
             self.register_buffer("kp_alpha", torch.tensor(kp_skip[0], dtype=torch.float32))
         self.aux = nn.Linear(z_dim, kp_aux) if kp_aux else None
 
-    def forward(self, obs_hist: torch.Tensor, goal: torch.Tensor, z: torch.Tensor | None = None) -> torch.Tensor:
+    @property
+    def can_precompute_latent(self) -> bool:
+        """Whether the encoder can produce a latent from reference observations alone."""
+        return not self.xattn
+
+    def optimizer_modules(self) -> tuple[nn.Module, ...]:
+        """Encoder and decoder matrices that use the policy's Muon optimizer."""
+        return (*self.encoders.values(), *self.decoders.values())
+
+    def sample_encoder(self, batch_size: int) -> torch.Tensor | None:
+        if self.encoder_cdf is None:
+            return None
+        draws = torch.rand(batch_size, 1, device=self.encoder_cdf.device)
+        return (draws >= self.encoder_cdf).sum(dim=-1)
+
+    def forward(self, obs_hist: torch.Tensor, goal: torch.Tensor, z: torch.Tensor | None = None,
+                *, encoder: str | torch.Tensor | None = None) -> torch.Tensor:
         """obs_hist: (B, hist, obs_dim) noisy observations, newest last. ``z`` (optional) is
         ``encode(goal)`` computed beforehand."""
         o_n = self.obs_norm(obs_hist)
@@ -435,11 +507,11 @@ class Policy(nn.Module):
             o_n = o_n[..., : -self.obs_err]
         history = self._history_features(o_n)
         estimate = (run_mlp(self.est, history).detach(),) if self.est is not None else ()
-        if self.xattn:
+        if not self.can_precompute_latent:
             z = self._attend_history(o_n, goal)
         elif z is None:
-            z = self.encode(goal)
-        a = run_mlp(self.dec, torch.cat((z, history, *errors, *estimate), -1))
+            z = self.encode(goal, encoder)
+        a = run_mlp(self.decoders["dyn"], torch.cat((z, history, *errors, *estimate), -1))
         if self.ref_off is not None:
             q_ref = goal[..., self.ref_off : self.ref_off + a.shape[-1]]
             a = a + (q_ref - self.ref_q0) / self.ref_alpha
@@ -456,7 +528,7 @@ class Policy(nn.Module):
 
     def latent(self, obs_hist: torch.Tensor, goal: torch.Tensor) -> torch.Tensor:
         """The reference latent the decoder gets (``encode(goal)``, or the cross-attention output on obs_hist)."""
-        if not self.xattn:
+        if self.can_precompute_latent:
             return self.encode(goal)
         o_n = self.obs_norm(obs_hist)
         if self.obs_err:
@@ -472,61 +544,46 @@ class Policy(nn.Module):
     def _attend_history(self, obs_hist: torch.Tensor, goal: torch.Tensor) -> torch.Tensor:
         if self.history_mask is not None:
             obs_hist = obs_hist.masked_fill(~self.history_mask, 0)
-        return run_mlp(lambda x: self.enc(x, self.goal_norm(goal)), obs_hist)
+        encoder = self.encoders["reference"]
+        return self._quantize(run_mlp(lambda x: encoder(x, self._encoder_input(self.goal_norm(goal), "reference")), obs_hist))
 
-    def encode(self, goal: torch.Tensor) -> torch.Tensor:
-        """Motion latent z from the goal features (reference only, independent of the robot state)."""
-        return torch.tanh(run_mlp(self.enc, self.goal_norm(goal)))
+    def _quantize(self, latent: torch.Tensor) -> torch.Tensor:
+        if self.quantizer is None:
+            return latent
+        with torch.autocast("cuda", dtype=AMP_DTYPE, enabled=AMP_DTYPE is not None):
+            tokens, _ = self.quantizer(latent.unsqueeze(1))
+        return tokens.squeeze(1).to(latent.dtype)
 
+    def _encoder_input(self, goal: torch.Tensor, name: str) -> torch.Tensor:
+        columns = getattr(self, f"columns_{name}", None)
+        return goal if columns is None else goal.index_select(-1, columns)
 
-# Switches of the development code that this release does not have, with their "off" value. Run arguments (args.json,
-# the "args" of a checkpoint) of that code still carry them; at the off value they are ignored, any other value
-# describes a run that this code cannot rebuild or continue.
-PRUNED_OFF = {
-    "actor_lam": 1.0, "grad_decay": 1.0, "anchored": False, "demo_replay": False,
-    "imag_action_noise": 0.0, "wm_prio": 0.0, "imag_prio": 0.0, "critic_alive": False, "critic_prior": False,
-    "critic_grad": 0.0, "critic_ema": 0.0, "lookahead_k": 0, "wm_batches_early": 0, "wm_foot_weight": 0.0,
-    "bc_sharp_weight": 0.0, "pi_grad_batch": 0, "no_critic": False, "wm_imag_ema": 0.0, "anchor_coef": 0.0,
-    "boot_coef": 1.0, "grad_clip_step": 0.0, "det_frac": 0.0, "wm_load": None, "wm_freeze": False, "wm_ready": 0.0,
-    # experiments of the BlinkMimic / PartyMimic development that the final recipe does not use
-    "eprobe_share": 0.0, "act_cot_clip": 0.0, "action_target": None, "real_v": 0.0, "real_td": 0.0, "sil_multi": False,
-    "samp_fix": False, "fail_fix": False, "bin_debias": False, "start_recent": 0.0, "wide_mix": 0.0, "critic_ens": 1,
-    "vgrad_w": 1.0, "v_smooth": 0.0, "rise_focus": 0.0, "rise_relax": 0.0, "wm_ground_w": 0.0, "bin_fix": True,
-    "flight_relax": 0.0, "feas_relax": 0.0, "cmd_noise": 0.0, "fall_share": 0.0, "pace_hard": None, "contact_trunc": False,
-    "mpc_teacher": 0.0, "state_gnorm": 0, "critic_hidden": "256,128", "v_hi": 0.0, "v_target": 0.0, "v_huber": 0.0,
-    "grip_general": 0, "grip_hold": 1, "grip_est_in": 1,
-    # these also change the networks (inputs or architecture)
-    "wm_pd": False, "pi_arch": "mlp", "pi_fourier": None, "pi_goal_feet": False, "wm_contact": 0.0, "heading": "x",
-    "goal_offsets": "", "id_ff": 0.0, "safe_frames": False,
-}  # fmt: skip
-PRUNED_NET = ("wm_pd", "pi_arch", "pi_fourier", "pi_goal_feet", "wm_contact", "heading", "goal_offsets", "id_ff",
-              "safe_frames")  # fmt: skip
+    def _encode_reference(self, goal: torch.Tensor, name: str) -> torch.Tensor:
+        return torch.tanh(run_mlp(self.encoders[name], self._encoder_input(goal, name)))
 
+    def encode(self, goal: torch.Tensor, encoder: str | torch.Tensor | None = None) -> torch.Tensor:
+        """Encode reference features and use the shared quantizer for the selected encoder."""
+        goal = self.goal_norm(goal)
+        if torch.is_tensor(encoder):
+            latents = torch.stack([self._encode_reference(goal, name) for name in self.encoder_names], dim=1)
+            latent = latents.gather(1, encoder[:, None, None].expand(-1, 1, latents.shape[-1])).squeeze(1)
+        else:
+            latent = self._encode_reference(goal, encoder or "reference")
+        return self._quantize(latent)
 
-def check_pruned(a_: dict, nets_only: bool = False, what: str = "this run") -> None:
-    """Raise if the run arguments ``a_`` use a removed switch. ``nets_only``: only the switches that change the
-    networks (enough to rebuild and evaluate a policy / world model); otherwise also every removed training switch
-    (for tools that recompute the training objective)."""
-    keys = PRUNED_NET if nets_only else PRUNED_OFF
-    bad = {k: a_[k] for k in keys if k in a_ and a_[k] != PRUNED_OFF[k] and not (PRUNED_OFF[k] is None and not a_[k])}
-    if bad:
-        raise ValueError(f"{what} uses switches that this code does not have: {bad}")
+    def token_auxiliary_inputs(self, goal: torch.Tensor, reconstruct: bool):
+        goal = self.goal_norm(goal)
+        raw = tuple(self._encode_reference(goal, name) for name in self.encoder_names)
+        if not reconstruct:
+            return raw, None, None
+        target = goal.index_select(-1, self.kinematic_columns)
+        predictions = tuple(run_mlp(self.decoders["kin"], self._quantize(latent)) for latent in raw)
+        return raw, predictions, target
 
 
 def policy_kwargs(a_: dict, robot) -> dict:
     """Policy keyword arguments of a run with the training arguments ``a_``."""
-    check_pruned(a_, nets_only=True)
     kw = {"ref_skip": policy_ref_skip(a_, robot)}
-    architecture = a_.get("network_architecture")
-    if architecture is not None:
-        kw["architecture"] = architecture
-    if a_.get("decoder_target") or a_.get("encoder_target"):
-        from hydra.utils import get_method
-
-        for name in ("decoder", "encoder"):
-            target = a_.get(f"{name}_target")
-            if target:
-                kw[f"{name}_factory"] = get_method(target)
     if a_.get("ref_enc", "mlp") != "mlp":
         kw.update(ref_enc=a_["ref_enc"], goal_frames=a_["goal_frames"], xattn_dim=a_.get("xattn_dim", 128),
                   xattn_heads=a_.get("xattn_heads", 4))

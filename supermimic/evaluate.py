@@ -27,6 +27,7 @@ parser.add_argument("--watch", action="store_true")
 parser.add_argument("--ckpt", type=str, default=None, help="evaluate one checkpoint")
 parser.add_argument("--record", type=str, default=None, help="save trajectories (npz) for rendering")
 parser.add_argument("--motion_dir", type=str, default=None, help="defaults to the robot's motion directory")
+parser.add_argument("--encoder", default="reference", help="named reference encoder to evaluate")
 parser.add_argument("--every", type=int, default=1, help="evaluate every n-th checkpoint")
 parser.add_argument("--dr_from", type=str, default=None, help="evaluate under this robot's training randomization ('self': own)")
 parser.add_argument("--dr_parts", type=str, default="all", choices=["all", "dynamics", "sensing"],
@@ -52,8 +53,7 @@ from supermimic.utils.motion import MotionLib
 from supermimic.envs.manager_env.mdp.observations import (
     POLICY_TERMS, ReferenceObservation, reference_config, validate_policy_layout,
 )
-from supermimic.trainers.entry import load_policy_observation_group
-from supermimic.models.networks import Policy, policy_kwargs
+from supermimic.trainers.entry import build_policy, load_policy_observation_group, require_policy_architecture
 from supermimic.envs.manager_env.robots.spec import RobotSpec, get_robot
 import supermimic.envs.manager_env.mdp.grip as grip
 import supermimic.envs.manager_env.mdp.terrain as terrain
@@ -117,6 +117,7 @@ clip_of = torch.arange(N, device=dev) % C
 @torch.no_grad()
 def evaluate(env: TrackingSim, ck: dict, record: str | None = None) -> dict:
     a_ = ck["args"]
+    require_policy_architecture(a_)
     checkpoint_terms = a_.get("observation_terms", {}).get("policy", POLICY_TERMS)
     run_terms = _run_args.get("observation_terms", {}).get("policy", POLICY_TERMS)
     if tuple(checkpoint_terms) != tuple(run_terms):
@@ -126,11 +127,11 @@ def evaluate(env: TrackingSim, ck: dict, record: str | None = None) -> dict:
     validate_policy_layout(a_, mdp.policy_columns, reference)
     assert a_.get("interface", "joint") == motion.interface, "checkpoint and the run's args.json differ in --interface"
     networks.AMP_DTYPE = torch.bfloat16 if a_.get("amp", "none") == "bf16" else None
-    widths = lambda key, default: tuple(int(x) for x in a_.get(key, default).split(","))  # noqa: E731
-    pi = Policy(mdp.obs_dim, reference.dim, robot.num_joints, hist=Hh, enc_hidden=widths("enc_hidden", "2048,1024,512,256"),
-                dec_hidden=widths("dec_hidden", "2048,1024,512,256"), **policy_kwargs(a_, robot)).to(dev)  # fmt: skip
+    pi = build_policy(a_, robot, mdp.obs_dim, reference.dim).to(dev)
     pi.load_state_dict(ck["pi"])
     pi.eval()
+    if args.encoder not in pi.encoders:
+        raise ValueError(f"Unknown encoder {args.encoder!r}. Available encoders are {pi.encoder_names}")
     ids = torch.arange(N, device=dev)
     env.done_eval[:] = False
     env.failed_eval[:] = False
@@ -144,7 +145,7 @@ def evaluate(env: TrackingSim, ck: dict, record: str | None = None) -> dict:
         S = env.state()
         o = env.observe()
         hist = o.unsqueeze(1).repeat(1, Hh, 1) if hist is None else torch.cat((hist[:, 1:], o.unsqueeze(1)), 1)
-        a = pi(hist, reference.compute(motion, env.f, S))
+        a = pi(hist, reference.compute(motion, env.f, S), encoder=args.encoder)
         alive = ~env.done_eval.clone()
         if record:
             from supermimic.utils.rotations import mat_to_quat
@@ -171,6 +172,8 @@ def evaluate(env: TrackingSim, ck: dict, record: str | None = None) -> dict:
         "per_clip_progress": dict(zip(motion.names, (steps / (clip_len - 1).float()).clamp(max=1).view(args.repeats, C)
                                       .mean(0).round(decimals=3).tolist())),
     }
+    if len(pi.encoders) > 1:
+        res["encoder"] = args.encoder
     if record:
         np.savez_compressed(record, names=np.array(motion.names), **{k: torch.stack(v).numpy() for k, v in traj.items()},
                             ref_root_p=motion.root_p.cpu().numpy(), ref_root_R=motion.root_R.cpu().numpy(), ref_q=motion.q.cpu().numpy(),
@@ -180,6 +183,7 @@ def evaluate(env: TrackingSim, ck: dict, record: str | None = None) -> dict:
 
 sim_cfg = make_sim(robot)
 env = TrackingSim(sim_cfg, N, robot, motion, mdp, dev, eval_mode=True, randomize=args.dr_from is not None)
+encoder_tag = "" if args.encoder == "reference" else f"_{args.encoder}"
 if args.ckpt:
     ck = torch.load(args.ckpt, map_location=dev)
     res = evaluate(env, ck, args.record)
@@ -188,9 +192,9 @@ if args.ckpt:
         json.dump(res, open(args.out, "w"), indent=1)
     if args.record is None and (args.dr_from or args.repeats > 1):
         tag = f"dr-{args.dr_from or 'none'}{'' if args.dr_parts == 'all' else '-' + args.dr_parts}_x{args.repeats}"
-        json.dump(res, open(args.ckpt.replace(".pt", f"_eval_{tag}.json"), "w"), indent=1)
+        json.dump(res, open(args.ckpt.replace(".pt", f"_eval{encoder_tag}_{tag}.json"), "w"), indent=1)
     sys.exit(0)
-out_csv = os.path.join(args.run_dir, "eval.csv")
+out_csv = os.path.join(args.run_dir, f"eval{encoder_tag}.csv")
 done = set()
 if os.path.exists(out_csv):
     done = {int(l.split(",")[0]) for l in open(out_csv).read().strip().splitlines()[1:]}
@@ -206,7 +210,7 @@ while True:
         res = evaluate(env, ck)
         line = f"{it},{ck['wall_time'] / 3600:.4f},{ck['saved_at']},{time.strftime('%Y-%m-%d %H:%M:%S')},{res['norm_return']:.4f},{res['norm_return_framew']:.4f},{res['n_failed']},{'|'.join(res['failed'])}\n"
         open(out_csv, "a").write(line)
-        json.dump(res, open(c.replace(".pt", "_eval.json"), "w"), indent=1)
+        json.dump(res, open(c.replace(".pt", f"_eval{encoder_tag}.json"), "w"), indent=1)
         print(f"[eval] it {it} ({ck['wall_time'] / 3600:.2f} h): norm return {res['norm_return']:.4f}, failed {res['n_failed']}/{C} ({time.time() - t0:.0f}s)", flush=True)
         done.add(it)
     if not args.watch:

@@ -1,0 +1,4 @@
+kinematic_reconstruction:
+  func: supermimic.trainers.aux_losses:kinematic_reconstruction
+  params:
+    weight: 0.1

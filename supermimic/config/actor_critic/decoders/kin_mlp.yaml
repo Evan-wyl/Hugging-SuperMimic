@@ -1,0 +1,10 @@
+outputs: [reference_goal]
+params:
+  _target_: supermimic.models.networks.mlp
+  module_config_dict:
+    input_dim: [latent_dim]
+    output_dim: [kinematic_target]
+    layer_config:
+      type: MLP
+      hidden_dims: [1024, 512, 256]
+      activation: ELU

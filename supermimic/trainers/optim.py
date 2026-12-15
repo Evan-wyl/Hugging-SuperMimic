@@ -189,7 +189,7 @@ def check():
     from supermimic.models.networks import Policy
 
     pi = Policy(20, 30, 5, hist=3, enc_hidden=(64, 32, 16), dec_hidden=(64, 32, 16))
-    oa = MuonAdam(pi, [pi.enc, pi.dec], lr=1e-3, fused=False)
+    oa = MuonAdam(pi, pi.optimizer_modules(), lr=1e-3, fused=False)
     n_muon = sum(len(g["params"]) for g in oa.muon.param_groups)
     n_adam = sum(len(g["params"]) for g in oa.adam.param_groups)
     chk("MuonAdam: hidden matrices on Muon (2 per MLP), the rest on Adam", n_muon == 4 and n_muon + n_adam == len(list(pi.parameters())),
@@ -203,7 +203,7 @@ def check():
         for q in pis[1:]:
             q.load_state_dict(pis[0].state_dict())
         init = [p.detach().clone() for p in pis[0].parameters()]
-        mk = lambda q, cap: MuonAdam(q, [q.enc, q.dec], lr=1e-3, capturable=cap)  # noqa: E731
+        mk = lambda q, cap: MuonAdam(q, q.optimizer_modules(), lr=1e-3, capturable=cap)  # noqa: E731
         opts = [mk(pis[0], False), mk(pis[1], True), mk(pis[2], True), mk(pis[3], False)]
         xo, xg = torch.randn(256, 3, 20, device=dev), torch.randn(256, 30, device=dev)
         lrs = [1e-3 * (1 - 0.02 * i) for i in range(20)]

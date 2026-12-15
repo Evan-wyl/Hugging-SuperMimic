@@ -31,11 +31,11 @@ from supermimic.envs.manager_env.mdp.observations import (
 from supermimic.utils.motion import CONTROL_DT
 import supermimic.models.networks as networks
 import supermimic.utils.rotations as rotations
-from supermimic.models.networks import check_pruned, policy_kwargs
 from supermimic.utils.mirror import Mirror
 from supermimic.trainers.objective import actor_objective
 from supermimic.trainers.entry import (
-    build_action_group, build_command_group, build_component, build_observation_group, term_functions,
+    build_action_group, build_command_group, build_component, build_observation_group, build_policy,
+    require_policy_architecture, term_functions,
 )
 from supermimic.envs.manager_env.mdp.sensing import ObsPipeline
 import supermimic.envs.manager_env.mdp.terrain as terrain
@@ -48,6 +48,8 @@ environment = recipe.manager_env
 algo_config = recipe.algo.config
 event_functions = term_functions(environment.events)
 aux_functions = term_functions(algo_config.aux_losses)
+kinematic_weight = algo_config.aux_losses.get("kinematic_reconstruction", {}).get("params", {}).get("weight", 0.0)
+alignment_weight = algo_config.aux_losses.get("latent_alignment", {}).get("params", {}).get("weight", 0.0)
 event_functions.get("grasp", configure_grasp)(args)
 GRIP = args.grip
 
@@ -140,8 +142,11 @@ wm = instantiate(
     dt=CONTROL_DT,
     _convert_="all",
 ).to(dev)
-pi = build_component(algo_config.actor, mdp.obs_dim, GOAL_DIM, J, hist=Hh, enc_hidden=widths(args.enc_hidden), dec_hidden=widths(args.dec_hidden),
-            **policy_kwargs(vars(args), robot)).to(dev)
+pi = build_policy(vars(args), robot, mdp.obs_dim, GOAL_DIM).to(dev)
+if kinematic_weight and ("kin" not in pi.decoders or not pi.can_precompute_latent):
+    raise ValueError("Kinematic reconstruction requires a kin decoder and reference-only encoders")
+if alignment_weight and len(pi.encoders) < 2:
+    raise ValueError("Latent alignment requires at least two encoders")
 Q0 = torch.tensor(robot.default_joint_pos_list(), device=dev)
 
 
@@ -199,7 +204,7 @@ if args.wm_opt == "muon":
 else:
     opt_wm = torch.optim.Adam(wm.parameters(), **adam_kw(dev))
 if args.pi_opt == "muon":
-    opt_pi = MuonAdam(pi_l, [pi_l.enc, pi_l.dec], lr=args.lr, betas=(args.pi_beta1, 0.95), fused=True, capturable=True,
+    opt_pi = MuonAdam(pi_l, pi_l.optimizer_modules(), lr=args.lr, betas=(args.pi_beta1, 0.95), fused=True, capturable=True,
                       io=args.pi_muon_io, weight_decay=args.muon_wd)
 else:
     opt_pi = torch.optim.Adam(pi_l.parameters(), betas=(args.pi_beta1, 0.95), **adam_kw(ldev))
@@ -213,6 +218,7 @@ SIL_DIAG = torch.zeros(2, device=ldev)  # --sil: share of starts with G > V, sel
 GC_DIAG = torch.zeros(3, device=ldev)  # --v_gcons: relative squared error of grad_s V, cosine, mean squared target
 GC_DEN_REF = torch.zeros((), device=ldev)  # --gc_den_floor: average of the mean squared target before --gc_den_ref_it
 GC_REF_ON = torch.ones((), device=ldev)  # 1 while that average is taken
+TOKEN_DIAG = torch.zeros(2, device=ldev) if kinematic_weight or alignment_weight else None
 KP_DIAG = torch.zeros(1, device=ldev)  # --kp_aux: RMS error (rad) of the latent's joint-position prediction
 # long-training guards (inside the graphs): running means of the world-model / critic losses (--wm_guard / --v_guard),
 # skipped steps since the last log line, and the share of the critic's unclipped outputs beyond --v_clip (EMA)
@@ -271,13 +277,13 @@ def grip_surgery(ck: dict) -> dict:
         retained = pi.history_indices.cpu()
         history_width = retained.numel()
         h = torch.arange(history_width)[retained.remainder(b1) < b0]
-    z = pnew["dec.0.weight"].shape[1] - history_width - E - ed
+    z = pnew["decoders.dyn.0.weight"].shape[1] - history_width - E - ed
     dc = torch.cat((torch.arange(z), z + h, z + history_width + torch.arange(E))).to(dev)
     for key in ("pi", "pi_live"):
         sd = ck.get(key)
         if sd is None:
             continue
-        sd = _widen(sd, pnew, "dec.0", None, dc)
+        sd = _widen(sd, pnew, "decoders.dyn.0", None, dc)
         for b in ("mean", "var"):
             x = pnew[f"obs_norm.{b}"].clone()
             x[oc] = sd[f"obs_norm.{b}"]
@@ -350,50 +356,31 @@ def check_observation_layout(ck: dict, *, surgery: bool = False) -> None:
             raise ValueError("Grip and domain-randomization checkpoint widening requires default observation terms")
 
 
-def checkpoint_architecture(arguments: dict) -> dict | None:
-    """Use resolved residual switches when comparing saved network configurations."""
-    architecture = arguments.get("network_architecture")
-    if architecture is None:
-        return None
-    # Older recipes saved kp_skip=null in the actor config and its resolved value in args.
-    actor = dict(architecture["actor"])
-    actor["kp_skip"] = bool(arguments.get("kp_skip", False))
-    actor["pi_ref_skip"] = bool(arguments.get("pi_ref_skip", False)) and arguments.get("interface", "joint") == "joint"
-    return {**architecture, "actor": actor}
-
-
 if args.resume:
     # needs the full training state: last.pt. "pi" is the Polyak average with --pi_ema (what evaluation uses), so the
     # live policy comes from "pi_live" and the average from "pi_avg"
     ck = torch.load(args.resume, map_location=dev, weights_only=False)
     assert "opt_pi" in ck, f"--resume {args.resume}: no optimizer state (use last.pt)"
-    check_pruned(ck.get("args", {}), what=args.resume)
+    saved_architecture = require_policy_architecture(ck["args"])
     check_observation_layout(ck)
-    saved_architecture = checkpoint_architecture(ck.get("args", {}))
-    if saved_architecture is not None and saved_architecture != checkpoint_architecture(vars(args)):
+    if saved_architecture != args.network_architecture:
         raise ValueError("Checkpoint network architecture differs from the training recipe")
-    wm.load_state_dict(ck["wm"]), pi.load_state_dict(ck.get("pi_live", ck["pi"])), critic.load_state_dict(ck["critic"])
-    pi_l.load_state_dict(ck.get("pi_live", ck["pi"]))
+    wm.load_state_dict(ck["wm"]), pi.load_state_dict(ck["pi_live"]), critic.load_state_dict(ck["critic"])
+    pi_l.load_state_dict(ck["pi_live"])
     load_opt_states(ck)
     start_it, wall_offset, sim_steps = ck["iteration"], ck["wall_time"], ck["sim_steps"]
+    if (pi_avg is None) != (ck["pi_avg"] is None):
+        raise ValueError("Checkpoint EMA setting differs from the training recipe")
     if pi_avg is not None:
-        if ck.get("pi_avg") is not None:
-            pi_avg.load_state_dict(ck["pi_avg"])
-        else:  # checkpoint of the code before this fix: "pi" holds the average; continue the EMA from it
-            pi_avg.module.load_state_dict(ck["pi"])
-            pi_avg.n_averaged.fill_(1)
-            print(f"--resume: no pi_avg in {args.resume}; EMA continued from the saved averaged policy 'pi'", flush=True)
-    RESUME_CTRL = ck.get("ctrl")
-    if RESUME_CTRL is not None:
-        INIT_BINS = {k: v.to(dev) for k, v in RESUME_CTRL["env_bins"].items()}
-    else:
-        print(f"--resume: no control state in {args.resume}; LR trigger and reset statistics restart", flush=True)
-    # a warm restart either way: the replay buffer, simulator state and random streams are not saved
+        pi_avg.load_state_dict(ck["pi_avg"])
+    RESUME_CTRL = ck["ctrl"]
+    INIT_BINS = {k: v.to(dev) for k, v in RESUME_CTRL["env_bins"].items()}
+    # The replay buffer, simulator state and random streams are renewed on resume.
     del ck
 elif args.init:
     ck = torch.load(args.init, map_location=dev, weights_only=False)
     assert "critic" in ck, f"--init {args.init}: no critic (use last.pt)"
-    check_pruned(ck.get("args", {}), what=args.init)
+    require_policy_architecture(ck["args"])
     _grip_new = GRIP and not ck.get("args", {}).get("grip", False)
     _dr_new = any(n in layout.slices and not ck.get("args", {}).get(_DR_ARG[n]) for n in DR_SLICES)
     assert not (_grip_new and _dr_new), (
@@ -403,13 +390,13 @@ elif args.init:
         ck = grip_surgery(ck)
     ck = dr_surgery(ck)
     try:
-        wm.load_state_dict(ck["wm"]), pi.load_state_dict(ck.get("pi_live", ck["pi"])), critic.load_state_dict(ck["critic"])
+        wm.load_state_dict(ck["wm"]), pi.load_state_dict(ck["pi_live"]), critic.load_state_dict(ck["critic"])
     except RuntimeError as e:
         skip = {"log_dir", "motion_dir", "motion_prior", "init", "resume", "iterations", "seed", "ckpt_every", "ckpt_at"}
         diff = {k: v for k, v in ck.get("args", {}).items() if k not in skip and k in vars(args) and getattr(args, k) != v}
         raise SystemExit(f"--init {args.init}: the networks differ from this run's ({str(e).splitlines()[0]}); "
                          f"options of the checkpoint that differ from this run: {diff}") from e
-    pi_l.load_state_dict(ck.get("pi_live", ck["pi"]))
+    pi_l.load_state_dict(ck["pi_live"])
     if pi_avg is not None:
         pi_avg.module.load_state_dict(ck["pi"])
         pi_avg.n_averaged.fill_(1)
@@ -449,8 +436,8 @@ def _wm_err(S_hat, s1, mask):
     return (e * mask).sum() / s1.shape[0], e[:, -1]
 
 
-def _imag_step(S, o_hist, a_prev, f, xi, xi_n, g, z):
-    a = pi(o_hist, g, z)
+def _imag_step(S, o_hist, a_prev, f, xi, xi_n, g, z, encoder):
+    a = pi(o_hist, g, z, encoder=encoder)
     S1 = wm.step(S, a, a_prev, xi_n)
     f1 = f + 1
     o1 = mdp.add_noise(mdp.obs(S1, a, xi, f1))
@@ -461,16 +448,18 @@ def _imag_step(S, o_hist, a_prev, f, xi, xi_n, g, z):
 def _imag_goals(f):
     """Batch all reference-only terms before the imagined control steps."""
     frames = f.unsqueeze(0) + torch.arange(HZ + 1, device=f.device).unsqueeze(1)
+    encoder = pi.sample_encoder(f.shape[0])
     prepared = None
     if tokenizer_reference.requires_state:
         prepared = tokenizer_reference.prepare(motion, frames)
         goals, latents = None, None
     else:
         goals = tokenizer_inputs(motion, frames.flatten()).view(HZ + 1, f.shape[0], -1)
-        latents = (pi.encode(goals[:HZ].flatten(0, 1)).view(HZ, f.shape[0], -1)
-                   if args.ref_enc == "mlp" else None)
+        flat_encoder = None if encoder is None else encoder.unsqueeze(0).expand(HZ, -1).reshape(-1)
+        latents = (pi.encode(goals[:HZ].flatten(0, 1), flat_encoder).view(HZ, f.shape[0], -1)
+                   if pi.can_precompute_latent else None)
     critic_goals = goals if shared_reference else critic_reference.compute(motion, frames)
-    return goals, latents, prepared, critic_goals
+    return goals, latents, prepared, critic_goals, encoder
 
 
 def _reward_term(S, f, a, a_prev):
@@ -803,7 +792,7 @@ def policy_step():
     set_requires_grad(wm, False)
     set_requires_grad(critic, False)
     B = args.pi_batch
-    goals, latents, prepared, critic_goals = _imag_goals(f)
+    goals, latents, prepared, critic_goals, encoder = _imag_goals(f)
     S0 = S
     Ss, As, Aps, Fs = [], [], [], []
     if GRIP:  # the object follows the imagined hands; its state enters the world model's (and critic's) context
@@ -823,7 +812,7 @@ def policy_step():
         if t == 0:
             goal0 = goal
         latent = None if latents is None else latents[t]
-        S, a_prev, o_hist, f = imag_step(S, o_hist, a_prev, f, xi, xi_n, goal, latent)
+        S, a_prev, o_hist, f = imag_step(S, o_hist, a_prev, f, xi, xi_n, goal, latent, encoder)
         if GRIP:
             gst, gc, gzh, gvz, rg = grip_imag(gst, gc, S)
             RG.append(rg)
@@ -866,6 +855,16 @@ def policy_step():
         l_kp = aux_functions.get("keypoint_reconstruction", aux_losses.keypoint_reconstruction)(q_hat, q_target)
         loss = loss + args.kp_aux * l_kp
         KP_DIAG[0].copy_(l_kp.detach().sqrt())
+    if TOKEN_DIAG is not None:
+        raw_latents, predictions, target = pi.token_auxiliary_inputs(goal0, bool(kinematic_weight))
+        if kinematic_weight:
+            reconstruction = aux_functions["kinematic_reconstruction"](predictions, target)
+            loss = loss + kinematic_weight * reconstruction
+            TOKEN_DIAG[0].copy_(reconstruction.detach())
+        if alignment_weight:
+            alignment = aux_functions["latent_alignment"](raw_latents)
+            loss = loss + alignment_weight * alignment
+            TOKEN_DIAG[1].copy_(alignment.detach())
     if GRIP:  # the load estimator: regression on the recorded object state (the step into the start state)
         y = grip.est_targets(s["xi"][:, GSL])
         e2 = aux_functions.get("grasp_estimation", aux_losses.grasp_estimation)(pi.estimate(o_hist0), y)
@@ -1024,7 +1023,10 @@ def _collect_core():
     g = tokenizer_inputs(motion, env.f, state)
     pi.obs_norm.update(o)
     pi.goal_norm.update(g)
-    a = pi(oh_new, g)
+    encoder = CG.get("encoder")
+    if encoder is not None:
+        encoder.copy_(torch.where(fresh, pi.sample_encoder(g.shape[0]), encoder))
+    a = pi(oh_new, g, encoder=encoder)
     a = torch.clamp(a + args.action_noise * torch.randn_like(a), -20, 20)
     out = env.step_core(a)
     buffer.add_device(out)
@@ -1066,6 +1068,7 @@ def collect_graphed_step():
     if CG["calls"] == 0:
         CG.update(obs_hist=obs_hist.clone(), f=env.f.clone(), ep_step=env.ep_step.clone(), a_prev=env.a_prev.clone())
         env.f, env.ep_step, env.a_prev = CG["f"], CG["ep_step"], CG["a_prev"]
+        CG["encoder"] = pi.sample_encoder(args.num_envs)
     CG["calls"] += 1
     if CG["calls"] <= 3:  # warmup on the default stream (Warp's own stream orders with it implicitly)
         out = _collect_core()
@@ -1216,6 +1219,7 @@ def learner_namespace():
     kin_l = Kinematics(robot, ldev)
     motion_l = _to_device(motion, ldev)
     motion_l.device = ldev
+    motion_l.kin = kin_l
     mdp_l = _to_device(mdp, ldev)
     for k in ("reward", "termination", "obs"):
         mdp_l.__dict__.pop(k, None)
@@ -1318,12 +1322,14 @@ if start_it == 0:
     log_f.write("iteration,wall_h,sim_steps,wm_loss,wm_err8,pi_loss,v_loss,imag_rew,pi_gradnorm,imag_survival,sim_rew,ep_len,ep_ret_norm,term_frac,it_per_s,lr"
                 ",pi_lr,pi_mult,nonfinite" + (",wm_skip,v_skip" if args.wm_guard > 0 or args.v_guard > 0 else "")
                 + (",v_sat" if args.v_clip > 0 else "")
-                + (",al_ent,al_top1,al_n_on,al_n_cool,al_noise" if ALLOC is not None else "") + "\n")  # fmt: skip
+                + (",al_ent,al_top1,al_n_on,al_n_cool,al_noise" if ALLOC is not None else "")
+                + (",kin_reconstruction,latent_alignment" if TOKEN_DIAG is not None else "") + "\n")  # fmt: skip
     log_f.flush()
 LOG_EXTRA = "pi_lr" in open(log_path).readline()  # lr = base LR; pi_lr = policy LR (x pi_mult)
 LOG_SKIP = "wm_skip" in open(log_path).readline()
 LOG_VSAT = "v_sat" in open(log_path).readline()
 LOG_ALLOC = "al_ent" in open(log_path).readline()
+LOG_TOKEN = "kin_reconstruction" in open(log_path).readline()
 # periodic checkpoints hold only the deployed policy (what the evaluators read) and are written by one background writer
 # (a failed write is re-raised in the training loop or at the end, at most 2 queued); last.pt is written at the end
 CKPT_POOL, CKPT_PENDING = ThreadPoolExecutor(max_workers=1), []
@@ -1436,6 +1442,9 @@ for it in range(start_it, args.iterations):
         AL_DIAG = ALLOC.diag() if ALLOC is not None else None
         if LOG_ALLOC:
             extra += [AL_DIAG[k] for k in ("ent", "top1", "n_learn", "n_stuck", "noise")]
+        token_losses = TOKEN_DIAG.tolist() if TOKEN_DIAG is not None else []
+        if LOG_TOKEN:
+            extra += token_losses or [float("nan"), float("nan")]
         log_f.write(",".join(f"{x:.6g}" if isinstance(x, float) else str(x) for x in row + extra) + "\n")
         deadline = args.lr_decay_by > 0 and it + 1 >= args.lr_decay_by
         if args.lr_decay_ret > 0 and DECAY_AT[0] is None and (row[12] >= args.lr_decay_ret or deadline):
@@ -1448,6 +1457,7 @@ for it in range(start_it, args.iterations):
               + (" | G>V {:.2f} sil {:.4f}".format(*SIL_DIAG.tolist()) if args.sil > 0 else "")
               + (" | gcons err {:.3f} cos {:.3f} den {:.3g}".format(*GC_DIAG.tolist()) if GC_ON else "")
               + (" | kp_aux rms {:.4f}".format(*KP_DIAG.tolist()) if args.kp_aux > 0 else "")
+              + (" | kin {:.4f} latent alignment {:.4f}".format(*token_losses) if token_losses else "")
               + (" | alloc ent {ent:.2f} top {top1:.2f} on {n_learn} cooled {n_stuck}".format(**AL_DIAG) if AL_DIAG is not None else "")
               + (f" | v_sat {float(V_SAT):.3f}" if args.v_clip > 0 else "")
               + (f" | skipped wm {int(WM_SKIP)} v {int(V_SKIP)}" if args.wm_guard > 0 or args.v_guard > 0 else "")
