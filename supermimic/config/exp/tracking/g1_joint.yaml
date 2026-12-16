@@ -7,7 +7,8 @@ defaults:
   - override /manager_env/commands: [tracking/base]
   - _self_
 
-experiment_name: g1_joint
+project_name: G1_Track
+exp_base: tracking/g1_joint
 
 num_envs: 4096
 

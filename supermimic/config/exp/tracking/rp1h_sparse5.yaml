@@ -8,7 +8,8 @@ defaults:
   - override /manager_env/robot: rp1h
   - _self_
 
-experiment_name: rp1h_sparse5
+project_name: RP1H_Track
+exp_base: tracking/rp1h_sparse5
 
 num_envs: 4096
 

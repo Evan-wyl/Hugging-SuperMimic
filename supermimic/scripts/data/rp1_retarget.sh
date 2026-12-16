@@ -1,15 +1,15 @@
 #!/bin/bash
 # G1 -> RP1 retarget with human-humanoid-tools' robot-to-robot IK (R2R).
-# HHT=<checkout> bash supermimic/data_process/rp1_retarget.sh <G1 CSV dir> <out dir> [source fps]
+# HHT=<checkout> bash supermimic/scripts/data/rp1_retarget.sh <G1 CSV dir> <out dir> [source fps]
 set -euo pipefail
 IN=$(realpath "${1:?G1 CSV dir}")
 OUT=$(realpath -m "${2:?out dir}")
 SFPS=${3:-50}
 HHT=$(realpath "${HHT:?set HHT to a human-humanoid-tools checkout}")
 PY=$(realpath -sm "${HHT_PYTHON:-$HHT/.venv/bin/python}")
-package_dir=$(realpath "$(dirname "$0")/..")
+package_dir=$(realpath "$(dirname "$0")/../..")
 
-G1_MESHES=$(realpath -e "${G1_MESHES:-$package_dir/data/g1_description/meshes}")
+G1_MESHES=$(realpath -e "${G1_MESHES:-$package_dir/../data/g1_description/meshes}")
 RP1_MESHES=$(realpath -e "${RP1_MESHES:-$package_dir/assets/rp1_28dof_mjlab/meshes}")
 R=$(mktemp -d)
 trap 'rm -rf -- "$R"' EXIT

@@ -7,7 +7,8 @@ defaults:
   - override /manager_env/commands: [tracking/sparse5]
   - _self_
 
-experiment_name: g1_sparse5
+project_name: G1_Track
+exp_base: tracking/g1_sparse5
 
 num_envs: 4096
 

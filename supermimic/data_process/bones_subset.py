@@ -226,6 +226,65 @@ def cmd_select(a):
           f"of {len(set(content))}, movement types {len(set(F['mtype'][sel]))} of {len(set(F['mtype'][clips]))}")
 
 
+def cmd_md(a):
+    import glob
+    names, split, X = [], [], []
+    md = a.md.rstrip("/")
+    for f in sorted(glob.glob(os.path.join(md, "*/motions/**/*.npz"), recursive=True)):
+        x = windows(np.load(f)["qpos"].astype(np.float64))
+        names.append(os.path.basename(f)), split.append(f[len(md) + 1:].split("/")[0]), X.append(x)
+    if not names or not any(len(x) for x in X):
+        raise ValueError(f"No usable MotionDecode windows under {md}")
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    np.savez(a.out, name=np.array(names), split=np.array(split), nwin=np.array([len(x) for x in X]),
+             X=np.concatenate(X).astype(np.float16))
+    print("clips", len(names), "windows", sum(len(x) for x in X))
+
+
+def nn_dist(Q, R, chunk=8192):
+    """RMS (per feature dim) distance of each row of Q to its nearest row of R"""
+    import torch
+    r2, out = (R * R).sum(1), []
+    for i in range(0, len(Q), chunk):
+        q = Q[i:i + chunk]
+        out.append(((q * q).sum(1, keepdim=True) - 2 * q @ R.T + r2).min(1).values.clamp(min=0))
+    return (torch.cat(out) / Q.shape[1]).sqrt()
+
+
+def cmd_cover(a):
+    import torch
+    F = load_pool(a.feat)
+    M = dict(np.load(a.md))
+    win_clip = np.repeat(np.arange(len(F["nwin"])), F["nwin"])
+    pool_w = np.flatnonzero((F["ok"] & ~F["mirror"])[win_clip])
+    rng = np.random.default_rng(0)
+    q_pool = torch.tensor(F["X"][rng.choice(pool_w, min(a.queries, len(pool_w)), replace=False)],
+                          dtype=torch.float32, device="cuda")
+    # content-balanced queries: every content_name has the same total weight (rare motions count as much as walking)
+    _, inv, cnt = np.unique(F["content"][win_clip[pool_w]], return_inverse=True, return_counts=True)
+    pw = 1.0 / cnt[inv]
+    q_bal = torch.tensor(F["X"][rng.choice(pool_w, min(a.queries, len(pool_w)), replace=False, p=pw / pw.sum())],
+                         dtype=torch.float32, device="cuda")
+    q_md = torch.tensor(M["X"], dtype=torch.float32, device="cuda")
+    md_split = np.repeat(M["split"], M["nwin"])
+    pidx = {p: i for i, p in enumerate(F["path"])}
+    print(f"{'list':28s}{'clips':>7s}{'h':>6s}{'mirror':>7s}{'contents':>9s}{'types':>6s} | pool NN rms p50/p90 "
+          f"| balanced p50/p90 | held-out NN rms mean " + " ".join(f"{s[:5]:>6s}" for s in sorted(set(md_split))))
+    for path in a.lists:
+        rows = [pidx[l.strip()] for l in open(path) if l.strip() in pidx]
+        rows = np.array([r for r in rows if F["ok"][r]])
+        if not len(rows):
+            raise ValueError(f"No usable BONES clips from {path} in {a.feat}")
+        R = torch.tensor(F["X"][np.concatenate([np.arange(F["start"][r], F["start"][r] + F["nwin"][r]) for r in rows])],
+                         dtype=torch.float32, device="cuda")
+        dp, db, dm = (nn_dist(q, R).cpu().numpy() for q in (q_pool, q_bal, q_md))
+        per = " ".join(f"{dm[md_split == s].mean():6.3f}" for s in sorted(set(md_split)))
+        print(f"{os.path.basename(path):28s}{len(rows):7d}{F['dur'][rows].sum() / 3600:6.1f}{F['mirror'][rows].mean():7.2f}"
+              f"{len(set(F['content'][rows])):9d}{len(set(F['mtype'][rows])):6d} | {np.median(dp):.3f} / "
+              f"{np.quantile(dp, 0.9):.3f}        | {np.median(db):.3f} / {np.quantile(db, 0.9):.3f}    "
+              f"| {dm.mean():.3f} {per}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Select a diverse subset of G1 BONES-SEED clips.")
     commands = parser.add_subparsers(dest="cmd", required=True)
@@ -248,6 +307,18 @@ def main() -> None:
     select.add_argument("--hours", type=float, default=0.0, help="target duration, or 0 to use the default cost")
     select.add_argument("--bisect", type=int, default=7)
     select.set_defaults(run=cmd_select)
+
+    md = commands.add_parser("md", help="extract held-out MotionDecode window features")
+    md.add_argument("out")
+    md.add_argument("--md", required=True, help="sim2real datasets/motiondecode directory")
+    md.set_defaults(run=cmd_md)
+
+    cover = commands.add_parser("cover", help="compare subset coverage on CUDA")
+    cover.add_argument("feat")
+    cover.add_argument("md")
+    cover.add_argument("lists", nargs="+")
+    cover.add_argument("--queries", type=int, default=100000)
+    cover.set_defaults(run=cmd_cover)
 
     args = parser.parse_args()
     args.run(args)

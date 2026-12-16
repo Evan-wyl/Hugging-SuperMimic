@@ -23,6 +23,8 @@ Use the same 50 Hz motion library as the PartyMimic baseline. The `g1mj` robot u
 The G1 experiment files default to `data/lafan1_g1`, and the RP1 and RP1H experiment
 files default to `data/rp1_motions`. These paths are relative to the project root.
 Set `manager_env.commands.motion.motion_dir` to use another library.
+Set `HSM_LAZY_FK=1` to compute reference body states on demand or
+`HSM_LAZY_FK=0` to precompute them.
 
 ```bash
 uv run python -m supermimic.train exp=tracking/g1_joint \
@@ -31,6 +33,13 @@ uv run python -m supermimic.train exp=tracking/g1_joint \
 uv run python -m supermimic.train exp=tracking/g1_sparse5 \
   manager_env.commands.motion.motion_dir=/path/to/g1_npz run.log_dir=logs/g1_sparse5
 ```
+
+Without an explicit `run.log_dir`, runs are saved under
+`${base_dir}/${project_name}/${exp_base}_${exp_var}-${timestamp}`.
+The tracking recipes use `G1_Track`, `RP1_Track`, or `RP1H_Track` as their project.
+For example, `exp=tracking/g1_joint exp_var=seed0` uses
+`logs/G1_Track/tracking/g1_joint_seed0-<timestamp>/`.
+Use `run.log_dir` to choose an exact directory, including when resuming a run.
 
 Append `--cfg job --resolve` to inspect the composed configuration. Reference sampling starts at the next control frame. Set `manager_env.commands.motion.num_future_frames` for the number of frames and `manager_env.commands.motion.dt_future_ref_frames` for their spacing, a multiple of the 0.02 s control period. Model and update settings are composed under `algo.config`. Set `runtime.pipeline=true` for the copied two-GPU path.
 
@@ -124,11 +133,11 @@ Build the prior from the same motion library used by the experiment.
 
 ```bash
 uv run python -m supermimic.data_process.motion_prior \
-  supermimic/data/motions/g1_mix supermimic/data/motions/g1_mix_prior.npz --robot g1mj
+  data/motions/g1_mix data/motions/g1_mix_prior.npz --robot g1mj
 
 uv run python -m supermimic.train exp=tracking/g1_joint sampling=cover_with_prior \
-  manager_env.commands.motion.motion_dir=supermimic/data/motions/g1_mix \
-  sampling.motion_prior=supermimic/data/motions/g1_mix_prior.npz run.seed=0 run.log_dir=logs/g1_page
+  manager_env.commands.motion.motion_dir=data/motions/g1_mix \
+  sampling.motion_prior=data/motions/g1_mix_prior.npz run.seed=0 run.log_dir=logs/g1_page
 ```
 
 `cover_with_prior` selects the complete PartyMimic project-page recipe. It
@@ -184,6 +193,43 @@ Watch the checkpoints in a training run:
 uv run python -m supermimic.evaluate --run_dir logs/g1_joint --motion_dir /path/to/heldout_npz --watch
 ```
 
+### Large motion libraries and checkpoint groups
+
+Score one checkpoint on a directory of NPZ clips. Each group loads at most
+20,000 clips and runs the longest clips first, using up to 8,192 parallel
+worlds. Lower either limit to reduce memory use. Lazy forward kinematics
+defaults to enabled for this command.
+
+```bash
+uv run python -m supermimic.utils.eval_chunks \
+  --ckpt logs/g1_joint/last.pt --motion_dir data/motions/g1_bones_full \
+  --group 20000 --worlds 8192 --out results/g1_full.json
+```
+
+The JSON reports the mean normalized return across clips, the failure count
+and rate, and the fraction completed for each failed clip. Each clip runs
+once from its first frame. Padding in the last chunk is excluded.
+
+For a small motion library, evaluate several numbered checkpoints from the
+same run in parallel. This uses the motion directory recorded by training.
+The number of worlds equals the clip count times the group size times the
+replica count.
+
+```bash
+uv run python -m supermimic.utils.eval_batch --run_dir logs/g1_joint --group 12 --reps 4
+```
+
+The default single replica shares `eval.csv` with the watcher. Use the same
+motion set and evaluation settings when sharing this file. Four replicas
+produce `eval_r4.csv` and `ckpt_*_eval_r4.json`. Each row reports the mean
+number of failures across replicas and lists clips that failed at least
+once. Subsequent runs skip iterations already in the selected CSV.
+
+Both commands use deterministic evaluation settings with randomization
+disabled. For Universal Token checkpoints, use `uv run --extra token python`
+and select `--encoder reference` or `--encoder keypoints`. The batch evaluator
+keeps separate files for each encoder.
+
 ## Compare with PartyMimic
 
 Use each repository's native evaluator on the same held-out motion directory.
@@ -234,6 +280,39 @@ directory per run and reserve the GPU for comparisons used to judge throughput.
 
 ## Offline data
 
+### Rebuild the PartyMimic motion libraries
+
+From the repository root, build the mixed G1 training library and the Extreme
+holdout with the same sources and manifests as PartyMimic.
+
+```bash
+bash supermimic/scripts/data/build_library.sh g1
+```
+
+The output is `data/motions/g1_mix/` for training and
+`data/testsets/extreme_g1/` for evaluation. To train on the mix,
+set `manager_env.commands.motion.motion_dir=data/motions/g1_mix`.
+BONES-SEED requires Hugging Face access and downloads a 23.5 GB archive.
+Use `hf auth login` or provide `HF_TOKEN` after accepting the dataset terms.
+The build also fetches the 56 PartyMimic kneeling and crawling clips and their
+RP1 retargets from the pinned source revision into `data/motions/g1/kneel_crawl/` and
+`data/motions/rp1/kneel_crawl/`.
+
+Run the `kungfu` stage on its own to build the Extreme holdout and the
+KungfuAthlete training clips. The entry point also exposes `lafan`, `bones`,
+`xtreme`, `mix`, `bones_full`, `rp1`, `rp1_full` and `rp1_md`.
+
+```bash
+bash supermimic/scripts/data/build_library.sh kungfu
+HHT=/path/to/human-humanoid-tools bash supermimic/scripts/data/build_library.sh rp1
+```
+
+Run the G1 build before `rp1`. For `rp1_full`, first run `bones_full`.
+For `rp1_md`, set `SIM2REAL` to a checkout with the four frozen G1
+MotionDecode splits already downloaded.
+
+### Individual data tools
+
 ```bash
 uv run python -m supermimic.data_process.prep_motions --help
 uv run python -m supermimic.data_process.motion_prior /path/to/g1_npz /path/to/prior.npz --robot g1mj
@@ -248,7 +327,7 @@ uv run python -m supermimic.data_process.bones_subset feat \
 uv run python -m supermimic.data_process.bones_subset select \
   results/g1_subset/features.npz results/g1_subset/sources.txt --n 10000 --k 16384 --iters 25 --tau 0.5
 uv run python -m supermimic.data_process.prep_motions --format bones --src /path/to/bones \
-  --list results/g1_subset/sources.txt --out supermimic/data/motions/g1_subset --lean --workers 8
+  --list results/g1_subset/sources.txt --out data/motions/g1_subset --lean --workers 8
 ```
 
 For Parquet metadata, use `uv run --extra data` in the `feat` command.
@@ -256,12 +335,12 @@ To use the fixed PartyMimic subset, pass `--list manifests/bones_seed_div10k.txt
 to the conversion command.
 
 To build RP1 BONES from converted 50 Hz G1 BONES NPZs, set `HHT` to an
-installed human-humanoid-tools checkout. Put the G1 meshes under `supermimic/data/g1_description/meshes`
+installed human-humanoid-tools checkout. Put the G1 meshes under `data/g1_description/meshes`
 or set `G1_MESHES` to their absolute path. The source tree includes the RP1 meshes under
 `supermimic/assets/rp1_28dof_mjlab/meshes`. Set `RP1_MESHES` to use a different mesh directory.
 
 ```bash
-HHT=/path/to/human-humanoid-tools bash supermimic/data_process/build_rp1_bones.sh \
+HHT=/path/to/human-humanoid-tools bash supermimic/scripts/data/build_rp1_bones.sh \
   /path/to/g1_bones /path/to/rp1_bones /path/to/work
 uv run python -m supermimic.data_process.terrain_infer \
   --robot rp1 --motion_dir /path/to/rp1_bones --dry_run
@@ -274,6 +353,75 @@ resume the same build. The terrain dry run reports results without
 modifying the library. PartyMimic's `rp1_floor.py` applies the KungfuAthlete
 ground correction to `kf_*.npz` clips in its RP1 mixed library and
 Extreme set.
+
+### Coverage, deduplication and held-out splits
+
+Use the same BONES feature archive and source lists as in subset selection.
+The `md` command reads G1 qpos clips in the MotionDecode split directories.
+The `cover` command reports nearest-window distances on CUDA.
+
+```bash
+uv run python -m supermimic.data_process.bones_subset md results/g1_subset/md.npz \
+  --md /path/to/sim2real/datasets/motiondecode
+uv run python -m supermimic.data_process.bones_subset cover \
+  results/g1_subset/features.npz results/g1_subset/md.npz manifests/bones_seed_div10k.txt
+```
+
+For the diversity analysis, fetch the pinned Unitree G1 model once or set
+`DATACARD_MJCF_G1_29DOF` to its XML path. RP1 uses the bundled MJCF and
+`--robot rp1_28dof`. Use a separate work directory for each training library.
+
+```bash
+bash supermimic/scripts/data/build_library.sh datacard_g1
+uv run --extra data python -m supermimic.data_process.diversity.analyze \
+  results/diversity/work results/diversity/report \
+  --source lafan=data/motions/g1/lafan --source bones=data/motions/g1/bones \
+  --source kneel=data/motions/g1/kneel_crawl --source kungfu=data/motions/g1/kungfu \
+  --source xtreme=data/motions/g1/xtreme --test Extreme=data/testsets/extreme_g1
+uv run --extra data python -m supermimic.data_process.diversity.figure \
+  results/diversity/work results/diversity/report results/diversity/coverage.png
+uv run --extra data python -m supermimic.data_process.diversity.datacard --help
+```
+
+The datacard CLI includes `features`, `fit-reference`, `card`, `dedup` and
+`splits` (source or cluster). The analysis writes `train_fs.npz` and
+`test_fs.npz` in the work directory for use with these commands.
+
+## Embedded-motion ONNX and replay
+
+Export one reference clip with a joint policy. Supply the same motion file
+during playback to initialize the simulator and score tracking. The policy
+uses its embedded reference. Playback uses ONNX Runtime on CPU and CUDA for
+the simulator. Use `--extra token` as well for an FSQ checkpoint and choose
+its branch at export with `--encoder`. The tokenizer must use static reference
+features. For sparse5 or grip policies use the separate deployment exporter
+`supermimic.utils.export_deploy_onnx`.
+
+```bash
+uv run --extra export python -m supermimic.utils.export_onnx \
+  --ckpt logs/g1_joint/last.pt --motion data/motions/g1/lafan/dance1_subject2.npz \
+  --out results/dance.onnx
+uv run --extra export python -m supermimic.utils.play_onnx results/dance.onnx \
+  --motion data/motions/g1/lafan/dance1_subject2.npz
+```
+
+## Tracking videos
+
+Install FFmpeg with libx264 and provide a MuJoCo rendering backend. The
+sim2sim renderer reads the split CSVs and trajectory files from a sim2real
+evaluation. The terrain renderer reads a native evaluation recording and
+renders clips that reached the end. Replace `clip_name` with an NPZ stem
+in the recording.
+
+```bash
+MUJOCO_GL=egl uv run python -m supermimic.utils.sim2sim_video \
+  results/motiondecode g1 data/unitree_mujoco_g1/g1_29dof.xml results/videos \
+  --sim2real /path/to/sim2real
+uv run python -m supermimic.evaluate --run_dir logs/g1_joint \
+  --ckpt logs/g1_joint/last.pt --motion_dir /path/to/clips --record traj.npz
+MUJOCO_GL=egl uv run python -m supermimic.utils.terrain_video \
+  traj.npz /path/to/clips/terrain.json g1mj results/videos --clips demo:Tracking:clip_name
+```
 
 Benchmark output under `results/` stays local.
 

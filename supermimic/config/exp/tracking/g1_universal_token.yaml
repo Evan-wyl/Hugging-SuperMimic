@@ -10,7 +10,8 @@ defaults:
   - override /manager_env/observations/tokenizer: joint_and_keypoints
   - _self_
 
-experiment_name: g1_universal_token
+project_name: G1_Track
+exp_base: tracking/g1_universal_token
 num_envs: 4096
 actor_prop_history_length: 10
 actor_actions_history_length: 10

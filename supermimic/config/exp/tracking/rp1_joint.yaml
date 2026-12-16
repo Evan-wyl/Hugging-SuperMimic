@@ -8,7 +8,8 @@ defaults:
   - override /manager_env/robot: rp1
   - _self_
 
-experiment_name: rp1_joint
+project_name: RP1_Track
+exp_base: tracking/rp1_joint
 
 num_envs: 4096
 

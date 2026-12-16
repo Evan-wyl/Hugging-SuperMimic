@@ -54,7 +54,12 @@ _OBSERVATION_GROUPS = {
     f"manager_env.observations.{group}" for group in ("policy", "critic", "tokenizer")
 }
 _SPEC_FIELDS = {
+    "base_dir",
+    "project_name",
+    "exp_base",
+    "exp_var",
     "experiment_name",
+    "timestamp",
     "manager_env.observations.tokenizer.interface",
     *(f"manager_env.observations.{group}.{key}" for group in ("tokenizer", "critic")
       for key in ("num_future_frames", "dt_future_ref_frames", "first_future_frame")),

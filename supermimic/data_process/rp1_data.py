@@ -1,4 +1,4 @@
-"""RP1 (rp1_28dof) data: the G1 clips, retargeted G1 -> RP1 with human-humanoid-tools' R2R (supermimic/data_process/rp1_retarget.sh).
+"""RP1 (rp1_28dof) data: the G1 clips, retargeted G1 -> RP1 with human-humanoid-tools' R2R (supermimic/scripts/data/rp1_retarget.sh).
 
     g1csv  <npz dir> <out> --shards N    G1 npz clips (pelvis-first world body states, 50 Hz) -> MotionDecode-style
                                          G1 CSVs (R2R input), split into <out>/shard_<i>/

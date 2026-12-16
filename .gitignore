@@ -225,3 +225,6 @@ __marimo__/
 # Local benchmark output
 results/
 data/
+!/supermimic/scripts/data/
+/supermimic/assets/motions/kneel_crawl/
+logs/

@@ -4,8 +4,14 @@ defaults:
   - exp: tracking/g1_joint
 num_envs: 4096
 
+base_dir: logs
+project_name: SuperMimic
+exp_var: test
+experiment_name: ${exp_base}_${exp_var}
+timestamp: ${now:%Y%m%d_%H%M%S}
+
 run:
-  log_dir: logs/${experiment_name}/${now:%Y%m%d_%H%M%S}
+  log_dir: ${base_dir}/${project_name}/${experiment_name}-${timestamp}
   seed: 0
   resume: null
   init: null

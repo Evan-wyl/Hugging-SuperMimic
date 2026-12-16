@@ -19,13 +19,14 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-data = ["pyarrow"]
+data = ["pyarrow", "scipy", "scikit-learn"]
 export = ["onnx", "onnxruntime"]
 token = ["vector-quantize-pytorch>=1.32,<2"]
 
 [tool.uv]
 required-environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
-constraint-dependencies = ["torch==2.9.0", "warp-lang==1.16.0"]
+# mjviser >= 0.0.17 installs mujoco-core, which overlaps with mjlab 1.6.0's mujoco 3.11 wheel.
+constraint-dependencies = ["torch==2.9.0", "warp-lang==1.16.0", "mjviser<0.0.17"]
 
 [tool.uv.build-backend]
 module-name = "supermimic"
@@ -37,6 +38,11 @@ wheel-exclude = ["supermimic/data/**"]
 name = "pytorch-cu128"
 url = "https://download.pytorch.org/whl/cu128"
 explicit = true
+
+[[tool.uv.index]]
+name = "tuna"
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+default = true
 
 [tool.uv.sources]
 torch = { index = "pytorch-cu128" }

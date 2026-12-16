@@ -93,14 +93,15 @@ SOFTWARE.
 
 The Python dependencies (mjlab, MuJoCo, MuJoCo Warp, NVIDIA Warp, PyTorch, matplotlib, Pillow) are installed from
 their own distributions under their own licenses (Apache-2.0, BSD-3-Clause and others) and are not redistributed here.
-The Unitree G1 description (BSD-3-Clause) is downloaded by `tools/download_data.sh`.
+The Unitree G1 meshes (BSD-3-Clause) are downloaded for retargeting by `supermimic/scripts/data/build_library.sh`.
 
 The RP1 collision MJCF and the RP1H MJCF and meshes come from [PartyMimic at b8836053](https://github.com/Roboparty/PartyMimic/tree/b8836053acb2f096477b896dd5231e498f073aa9/assets).
 The RP1 meshes under `supermimic/assets/rp1_28dof_mjlab/meshes/` come from [rp1_description at 19081d6](https://github.com/Roboparty/rp1_description/tree/19081d6f9fd5b613a304a7749f5886b30eb7a022/meshes).
 
-The only motion clips in this repository are the 56 kneeling and crawling clips in `assets/motions/kneel_crawl` (G1
-and their RP1 retargets). They are ours and released under this repository's MIT License. All other motion data are
-downloaded from their sources by `tools/download_data.sh` and `tools/data/build_library.sh` and are not redistributed:
+The 56 kneeling and crawling clips and their RP1 retargets are downloaded from the same PartyMimic
+revision under its MIT License and cached locally in `data/motions/g1/kneel_crawl/` and
+`data/motions/rp1/kneel_crawl/`. The other motion
+data are downloaded from their sources by `supermimic/scripts/data/build_library.sh`:
 
 - LAFAN1 (Ubisoft La Forge), as the G1 retarget of
   [lvhaidong/LAFAN1_Retargeting_Dataset](https://huggingface.co/datasets/lvhaidong/LAFAN1_Retargeting_Dataset):

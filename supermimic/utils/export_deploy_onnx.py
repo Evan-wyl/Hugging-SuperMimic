@@ -19,7 +19,8 @@ and with --grip (supermimic.envs.manager_env.mdp.grip) the hold command, and a s
 load estimate:
     hold             [H]         hold flag (1: squeeze-hold the object between the hands) of each history step
     load_est         [3]         estimated friction / 50 N, squeeze / 50 N, object slip speed (m/s), grip.EST
-Run with `uv run python -m supermimic.utils.export_deploy_onnx <ckpt.pt> <out.onnx>`.
+Run with `uv run --extra export python -m supermimic.utils.export_deploy_onnx <ckpt.pt> [out.onnx]`.
+The default output is `exported/<checkpoint-stem>.onnx` next to the checkpoint.
 """
 import argparse
 import json
@@ -278,8 +279,10 @@ def check_geometry(dep: DeployBlink, motion: MotionLib, n: int = 200) -> float:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("ckpt")
-    ap.add_argument("out")
+    ap.add_argument("out", nargs="?", type=Path, help="defaults to exported/<checkpoint-stem>.onnx next to the checkpoint")
     a = ap.parse_args()
+    ckpt_path = Path(a.ckpt)
+    out = a.out if a.out is not None else ckpt_path.parent / "exported" / ckpt_path.with_suffix(".onnx").name
     networks.AMP_DTYPE = None
     pi, args = load(a.ckpt)
     J, K, H = len(SPEC.joint_names), args["goal_frames"], args["hist"]
@@ -301,9 +304,10 @@ def main() -> None:
         raise SystemExit(f"no motions in {md} for the export checks; set MOTION_DIR")
     motion = MotionLib([str(f) for f in files], kin, "cpu", loader)
     motion.reference_stride = ReferenceObservation.from_args(args, "tokenizer", J).stride
+    out.parent.mkdir(parents=True, exist_ok=True)
     if sparse5:
         motion.set_interface("sparse5", SPEC.tracked_bodies)
-        export_sparse5(pi, args, motion, kin, Path(a.out))
+        export_sparse5(pi, args, motion, kin, out)
         return
     motion.set_interface("joint", SPEC.tracked_bodies, err)
     q0 = SPEC.default_joint_pos_list()
@@ -334,7 +338,6 @@ def main() -> None:
 
     inputs = (prop, rq, jp, rr)
     names = ["proprio", "root_quat_hist", "ref_joint_pos", "ref_root"]
-    out = Path(a.out)
     torch.onnx.export(dep, inputs, str(out), input_names=names, output_names=["action"], opset_version=17,
                       dynamo=False)
     np.savez(out.with_suffix(".check.npz"), **{n: x.numpy() for n, x in zip(names, inputs)},

@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 
 BIN_FRAMES = 50  # 1 s bins for return-based reset sampling
-LAZY_FK_FRAMES = 20_000_000  # above this many frames the tracked-body states are not stored (PM_LAZY_FK=0/1 forces)
+LAZY_FK_FRAMES = 20_000_000  # above this many frames, compute body states on demand (HSM_LAZY_FK=0/1 overrides)
 
 
 GOAL_Q_OFFSET = 15  # index of the joint positions q(f+1) in the goal vector (first future frame: dp 3, rot 6, v 3, w 3, then q)
@@ -95,7 +95,7 @@ class MotionLib:
         self.q, self.qd = cat(jq), cat(jqd)
         del ps, qs, js, root_p, root_R, root_v, root_w, jq, jqd
         self.kin = kin
-        lazy = os.environ.get("PM_LAZY_FK")
+        lazy = os.environ.get("HSM_LAZY_FK")
         # tracked-body states take 1.3 KB per frame (G1): large libraries recompute them from the root and joints
         threshold = LAZY_FK_FRAMES if lazy_fk_frames is None else lazy_fk_frames
         self.lazy_fk = self.num_frames > threshold if lazy is None else lazy == "1"

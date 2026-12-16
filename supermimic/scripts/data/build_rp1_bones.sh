@@ -1,12 +1,12 @@
 #!/bin/bash
 # Build RP1 BONES from a converted 50 Hz G1 BONES library, following PartyMimic's rp1_full.
-# HHT=<checkout> bash supermimic/data_process/build_rp1_bones.sh [G1 NPZ dir] [RP1 NPZ dir] [work dir]
+# HHT=<checkout> bash supermimic/scripts/data/build_rp1_bones.sh [G1 NPZ dir] [RP1 NPZ dir] [work dir]
 set -euo pipefail
 : "${HHT:?set HHT to a human-humanoid-tools checkout}"
-repo=$(realpath "$(dirname "$0")/../..")
-g1=$(realpath "${1:-$repo/supermimic/data/motions/g1_bones_full}")
-rp1=$(realpath -m "${2:-$repo/supermimic/data/motions/rp1_bones_full}")
-work=$(realpath -m "${3:-$repo/supermimic/data/raw/rp1_full}")
+repo=$(realpath "$(dirname "$0")/../../..")
+g1=$(realpath "${1:-$repo/data/motions/g1_bones_full}")
+rp1=$(realpath -m "${2:-$repo/data/motions/rp1_bones_full}")
+work=$(realpath -m "${3:-$repo/data/raw/rp1_full}")
 HHT=$(realpath -e "$HHT")
 export HHT
 cd "$repo"
@@ -17,7 +17,7 @@ fi
 P=${P:-4}
 read -r -a gpus <<< "${GPUS:-0}"
 read -r -a python <<< "${PYTHON:-uv run python}"
-scripts=supermimic/data_process
+scripts=supermimic/scripts/data
 
 shopt -s nullglob
 mkdir -p "$work/orig"
