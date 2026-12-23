@@ -96,6 +96,8 @@ def main():
         settings = torch.load(todo[0][1], map_location="cpu", weights_only=True)["args"]
     robot = get_robot(args.robot or settings["robot"])
     motion_dir = settings.get("motion_dir") or robot.motion_dir
+    if not motion_dir:
+        parser.error(f"No motion directory recorded for {robot.name}")
     kin = Kinematics(robot, device)
     motion = MotionLib.from_dir(motion_dir, robot, kin, device)
     mdp = make_eval_mdp(robot, kin, motion, motion_dir, args.run_dir, settings)

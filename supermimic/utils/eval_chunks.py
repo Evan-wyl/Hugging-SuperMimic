@@ -28,7 +28,8 @@ def main():
     args = parser.parse_args()
     if min(args.group, args.worlds) < 1:
         parser.error("--group and --worlds must be positive")
-    files = sorted(str(path) for path in Path(args.motion_dir).glob("*.npz"))
+    root = Path(args.motion_dir)
+    files = sorted(str(path) for path in root.rglob("*.npz") if path.is_file())
     if not files:
         parser.error(f"No NPZ clips in {args.motion_dir}")
 
@@ -46,7 +47,8 @@ def main():
     return_sum = 0.0
     count = 0
     for start in range(0, len(files), args.group):
-        motion = MotionLib(files[start:start + args.group], kin, device, load_npz)
+        group = files[start:start + args.group]
+        motion = MotionLib(group, kin, device, load_npz, lazy_fk_frames=robot.lazy_fk_frames)
         mdp = make_eval_mdp(robot, kin, motion, args.motion_dir, args.ckpt.parent, settings)
         if policy is None:
             policy, reference = load_eval_policy(ck, robot, mdp, motion, settings, args.encoder)
@@ -64,7 +66,8 @@ def main():
             return_sum += (returns[:n] / (lengths * MAX_STEP_REWARD)).sum().item()
             progress = (steps[:n] / lengths).clamp(max=1)
             for index in env.failed_eval[:n].nonzero().flatten().tolist():
-                failed[motion.names[clips[index].item()]] = round(progress[index].item(), 3)
+                clip = Path(group[clips[index].item()]).relative_to(root).with_suffix("")
+                failed[clip.as_posix()] = round(progress[index].item(), 3)
             count += n
             print(f"{count}/{len(files)} clips, {len(failed)} failed", flush=True)
         del env, mdp, motion

@@ -132,18 +132,21 @@ if args.ckpt:
     res = evaluate(env, ck, args.record)
     print(json.dumps({k: v for k, v in res.items() if not k.startswith("per_clip")}, indent=1))
     if args.out:
-        json.dump(res, open(args.out, "w"), indent=1)
+        write_result(args.out, res)
     if args.record is None and (args.dr_from or args.repeats > 1):
         tag = f"dr-{args.dr_from or 'none'}{'' if args.dr_parts == 'all' else '-' + args.dr_parts}_x{args.repeats}"
-        json.dump(res, open(args.ckpt.replace(".pt", f"_eval{encoder_tag}_{tag}.json"), "w"), indent=1)
+        write_result(args.ckpt.replace(".pt", f"_eval{encoder_tag}_{tag}.json"), res)
     sys.exit(0)
 out_csv = os.path.join(args.run_dir, f"eval{encoder_tag}.csv")
 while True:
-    ckpts = sorted(glob.glob(os.path.join(args.run_dir, "ckpt_*.pt")))[:: args.every]
+    ckpts = sorted(
+        (int(os.path.basename(c)[5:-3]), c)
+        for c in glob.glob(os.path.join(args.run_dir, "ckpt_*.pt"))
+        if os.path.basename(c)[5:-3].isdigit()
+    )[:: args.every]
     with evaluation_log(out_csv) as (done, _):
-        todo = [c for c in ckpts if int(os.path.basename(c)[5:-3]) not in done]
-    for c in todo:
-        it = int(os.path.basename(c)[5:-3])
+        todo = [(it, c) for it, c in ckpts if it not in done]
+    for it, c in todo:
         ck = torch.load(c, map_location=dev)
         t0 = time.time()
         res = evaluate(env, ck)
