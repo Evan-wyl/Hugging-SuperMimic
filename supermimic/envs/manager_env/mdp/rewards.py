@@ -55,6 +55,8 @@ class RewardCfg:
     contact_floor: bool = False
     """--contact_floor: the contact reward's simulated contact indicator against the clip's own foot floor (as the
     reference's), not the fixed CONTACT_Z (the RP1 standing ankle origin sits at 4.2-4.7 cm, LAFAN1 at 6-7 cm)."""
+    soft_termination_mode: str = "independent"
+    termination_softness: float = 0.05
 
 
 def tracking_kernel(squared_error, std):

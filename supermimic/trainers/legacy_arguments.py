@@ -30,6 +30,7 @@ _FIELD_NAMES = {
     "manager_env.config.terrain_type": "terrain",
     "manager_env.config.terrain_scan.soft_edge_width": "terrain_soft",
     "manager_env.robot.name": "robot",
+    "manager_env.terminations.soft.mode": "soft_termination_mode",
     "manager_env.commands.motion.num_future_frames": "goal_frames",
     "algo.config.imagination.start_sampler": "start_alloc",
 }
@@ -285,6 +286,11 @@ def trainer_arguments(config: DictConfig) -> argparse.Namespace:
             raise ValueError(f"Invalid value for {field}: {value!r}")
 
     omitted = omitted_term_settings(environment, defaults)
+    # Saved recipes without the soft group use the original per-term widths.
+    if "soft" not in environment.terminations:
+        omitted["soft_termination_mode"] = defaults["soft_termination_mode"]
+    if arguments.get("soft_termination_mode", "independent") == "independent":
+        omitted["termination_softness"] = defaults["termination_softness"]
     aux = configured_terms(config.algo.config.aux_losses)
     for term, neutral in {
         "keypoint_reconstruction": {"kp_aux": 0.0},
@@ -321,8 +327,11 @@ def trainer_arguments(config: DictConfig) -> argparse.Namespace:
     }
     args.network_architecture["world_model"] = OmegaConf.to_container(model.world_model.params, resolve=True)
 
+    soft_fields = (("term_height", "term_tilt", "termination_softness")
+                   if args.soft_termination_mode == "normalized_max"
+                   else ("term_height_soft_width", "term_tilt_soft_width"))
     for name in ("std_scale", "body_pos_std", "body_ori_std", "body_linvel_std", "body_angvel_std",
-                 "root_pos_std", "root_ori_std", "term_height_soft_width", "term_tilt_soft_width"):
+                 "root_pos_std", "root_ori_std", *soft_fields):
         value = getattr(args, name)
         if value is None or not math.isfinite(value) or value <= 0:
             raise ValueError(f"{name} must be finite and positive")

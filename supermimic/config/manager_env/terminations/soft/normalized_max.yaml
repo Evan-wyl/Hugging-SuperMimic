@@ -1,0 +1,2 @@
+mode: normalized_max
+termination_softness: 0.05

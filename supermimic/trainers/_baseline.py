@@ -85,6 +85,7 @@ _s = args.std_scale
 mdp = build_component(environment.mdp, kin, motion, torch.tensor(robot.default_joint_pos_list(), device=dev), layout.dim, robot.sensing,
           RewardCfg(term_height=args.term_height, term_tilt=args.term_tilt,
                     term_height_soft_width=args.term_height_soft_width, term_tilt_soft_width=args.term_tilt_soft_width,
+                    soft_termination_mode=args.soft_termination_mode, termination_softness=args.termination_softness,
                     body_pos_std=args.body_pos_std * _s, body_ori_std=args.body_ori_std * _s,
                     root_pos_std=args.root_pos_std * _s, root_ori_std=args.root_ori_std * _s,
                     body_linvel_std=args.body_linvel_std, body_angvel_std=args.body_angvel_std,
