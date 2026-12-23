@@ -109,23 +109,14 @@ flat training arguments and include the configured architecture so evaluation
 and ONNX export can reconstruct the policy. Load checkpoints saved with the configured
 `actor.backbone.encoders` and `actor.backbone.decoders` layout.
 
-### G1 universal-token experiment
+### Finite scalar quantization
 
-`tracking/g1_universal_token` trains one dynamics decoder with two reference encoders. The
-`reference` encoder uses the joint reference window and `keypoints` uses the sparse keypoint
-window. Each rollout selects an encoder according to `actor.backbone.encoder_sample_probs`.
-Both use a shared FSQ, and the shared kinematic decoder reconstructs the normalized joint
-reference window from both encoders' tokens. The auxiliary terms for reconstruction and
-pre-quantization latent alignment live under `algo.config.aux_losses`.
-
-```bash
-uv run --extra token python -m supermimic.train exp=tracking/g1_universal_token \
-  manager_env.commands.motion.motion_dir=/path/to/motions run.log_dir=logs/g1_token
-uv run --extra token python -m supermimic.evaluate --run_dir logs/g1_token \
-  --ckpt logs/g1_token/last.pt --encoder keypoints --out logs/g1_token/keypoints_eval.json
-```
-
-Use `--encoder reference` to evaluate the joint reference branch with the same checkpoint.
+Use `--extra token` for training and evaluation with FSQ. The
+`actor_critic/quantizers/fsq.yaml` configuration uses `vector_quantize_pytorch.FSQ`
+with 32 levels per scalar and 32 scalars per token, without projection or packed indices.
+For a 64-dimensional encoder output, set `actor.backbone.num_tokens` to 2 and
+`actor.backbone.encoders.reference.latent_activation` to `identity` to pass both
+tokens directly to FSQ. The defaults are one token and `tanh`.
 
 ### Project-page recipe with a motion prior
 
@@ -226,7 +217,7 @@ number of failures across replicas and lists clips that failed at least
 once. Subsequent runs skip iterations already in the selected CSV.
 
 Both commands use deterministic evaluation settings with randomization
-disabled. For Universal Token checkpoints, use `uv run --extra token python`
+disabled. For multi-encoder checkpoints, use `uv run --extra token python`
 and select `--encoder reference` or `--encoder keypoints`. The batch evaluator
 keeps separate files for each encoder.
 

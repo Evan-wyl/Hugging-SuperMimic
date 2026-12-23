@@ -1,4 +1,7 @@
 _target_: vector_quantize_pytorch.FSQ
-levels: [8, 8, 8, 8]
-dim: ${algo.config.actor.backbone.module_config_dict.latent_dim}
+dim: 32
+levels: [32, 32, 32, 32, 32, 32, 32, 32,
+         32, 32, 32, 32, 32, 32, 32, 32,
+         32, 32, 32, 32, 32, 32, 32, 32,
+         32, 32, 32, 32, 32, 32, 32, 32]
 return_indices: false

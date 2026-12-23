@@ -21,7 +21,7 @@ dependencies = [
 [project.optional-dependencies]
 data = ["pyarrow", "scipy", "scikit-learn"]
 export = ["onnx", "onnxruntime"]
-token = ["vector-quantize-pytorch>=1.32,<2"]
+token = ["vector-quantize-pytorch==1.32.0"]
 
 [tool.uv]
 required-environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]

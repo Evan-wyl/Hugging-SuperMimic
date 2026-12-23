@@ -151,7 +151,7 @@ The default reference window begins one control step ahead. The joint action res
 
 ### Observation inputs for additional recipes
 
-Prepare the existing SuperMimic trainer to accept additional observation recipes, including a future G1 adaptation of SONIC's `sonic_v1_1_saya_only_v5_low_latency.yaml`. An experiment should be able to select reference sampling and observation terms in configuration and use the same implementation in collection, imagination, and evaluation. The existing PartyMimic-compatible recipes provide the regression baseline for input ordering, dimensions, and actions. The SONIC recipe itself is a follow-up.
+Prepare the existing SuperMimic trainer to accept additional observation recipes, including a future G1 adaptation of SONIC's low-latency observation recipe. An experiment should be able to select reference sampling and observation terms in configuration and use the same implementation in collection, imagination, and evaluation. The existing PartyMimic-compatible recipes provide the regression baseline for input ordering, dimensions, and actions. The SONIC recipe itself is a follow-up.
 
 Reference sampling and feature computation serve different purposes. The window selects the reference frames by first offset, count, and interval. A reference term turns those samples into features, such as joint positions or quantities expressed relative to the robot's current heading. Separating these operations allows experiments to vary sampling independently of the selected features and to reuse the same batched sampling across terms.
 

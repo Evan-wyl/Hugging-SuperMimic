@@ -471,7 +471,16 @@ class Policy(nn.Module):
                                                  {"latent_dim": z_dim, "kinematic_target": width},
                                                  z_dim, width, factory)
             self.register_buffer("kinematic_columns", torch.tensor(kinematic_columns), persistent=False)
+        self.num_tokens = backbone.get("num_tokens", 1) if actor is not None else 1
+        if not isinstance(self.num_tokens, int) or self.num_tokens < 1 or z_dim % self.num_tokens:
+            raise ValueError("Actor latent width must be divisible by a positive token count")
+        self.token_dim = z_dim // self.num_tokens
         self.quantizer = instantiate(quantizer) if quantizer is not None else None
+        if self.quantizer is not None and self.quantizer.dim != self.token_dim:
+            raise ValueError("Quantizer dim must equal the actor latent width divided by num_tokens")
+        self.latent_activation = encoder_cfg.get("latent_activation", "tanh") if actor is not None else "tanh"
+        if self.latent_activation not in ("identity", "tanh"):
+            raise ValueError(f"Unsupported latent activation {self.latent_activation}")
         normalize = actor is None or actor["running_mean_std"]
         self.obs_norm = RunningNorm(obs_dim, enabled=normalize)
         self.goal_norm = RunningNorm(goal_dim, enabled=normalize)
@@ -551,15 +560,16 @@ class Policy(nn.Module):
         if self.quantizer is None:
             return latent
         with torch.autocast("cuda", dtype=AMP_DTYPE, enabled=AMP_DTYPE is not None):
-            tokens, _ = self.quantizer(latent.unsqueeze(1))
-        return tokens.squeeze(1).to(latent.dtype)
+            tokens, _ = self.quantizer(latent.reshape(-1, self.num_tokens, self.token_dim))
+        return tokens.reshape_as(latent).to(latent.dtype)
 
     def _encoder_input(self, goal: torch.Tensor, name: str) -> torch.Tensor:
         columns = getattr(self, f"columns_{name}", None)
         return goal if columns is None else goal.index_select(-1, columns)
 
     def _encode_reference(self, goal: torch.Tensor, name: str) -> torch.Tensor:
-        return torch.tanh(run_mlp(self.encoders[name], self._encoder_input(goal, name)))
+        latent = run_mlp(self.encoders[name], self._encoder_input(goal, name))
+        return torch.tanh(latent) if self.latent_activation == "tanh" else latent
 
     def encode(self, goal: torch.Tensor, encoder: str | torch.Tensor | None = None) -> torch.Tensor:
         """Encode reference features and use the shared quantizer for the selected encoder."""
