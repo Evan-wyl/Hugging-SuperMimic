@@ -283,7 +283,13 @@ bash supermimic/scripts/data/build_library.sh g1
 The output is `data/motions/g1_mix/` for training and
 `data/testsets/extreme_g1/` for evaluation. To train on the mix,
 set `manager_env.commands.motion.motion_dir=data/motions/g1_mix`.
-BONES-SEED requires Hugging Face access and downloads a 23.5 GB archive.
+The `lafan` stage checks `data/lafan1_g1/` and `data/raw/lafan1/g1/` for CSVs
+before downloading. Set `LAFAN_G1_DIR` to select a different source directory.
+
+The `bones` and `bones_full` stages reuse extracted CSVs in `data/raw/bones/g1/`.
+For a local directory, missing clips are extracted from `data/raw/bones/g1.tar.gz`.
+If `g1/` is a symlink, the script reports missing files and exits.
+Downloading the 23.5 GB archive requires Hugging Face access.
 Use `hf auth login` or provide `HF_TOKEN` after accepting the dataset terms.
 The build also fetches the 56 PartyMimic kneeling and crawling clips and their
 RP1 retargets from the pinned source revision into `data/motions/g1/kneel_crawl/` and
@@ -303,6 +309,16 @@ For `rp1_md`, set `SIM2REAL` to a checkout with the four frozen G1
 MotionDecode splits already downloaded.
 
 ### Individual data tools
+
+Convert G1 LAFAN1 CSVs with `--format lafan_g1`. The converter defaults to
+`--robot g1mj`. Use `--preserve-tree` to keep source subdirectories and
+`--lean` to store the root pose and joint positions at the output frame rate.
+RP1 and RP1H share the R2R layout and use `supermimic.data_process.rp1_data npz`.
+
+```bash
+uv run python -m supermimic.data_process.prep_motions --format lafan_g1 \
+  --src data/lafan1_g1 --out data/motions/g1/lafan
+```
 
 ```bash
 uv run python -m supermimic.data_process.prep_motions --help
@@ -349,7 +365,11 @@ Extreme set.
 
 Use the same BONES feature archive and source lists as in subset selection.
 The `md` command reads G1 qpos clips in the MotionDecode split directories.
-The `cover` command reports nearest-window distances on CUDA.
+The `md` command reads the frame rate from the split manifest and defaults
+to 50 Hz when absent. The BONES `feat` command defaults to 120 Hz.
+Both commands accept `--fps-in` to override the input frame rate.
+The `cover` command computes nearest-window distances on CUDA in blocks of
+queries and references to limit peak memory use.
 
 ```bash
 uv run python -m supermimic.data_process.bones_subset md results/g1_subset/md.npz \
@@ -357,6 +377,10 @@ uv run python -m supermimic.data_process.bones_subset md results/g1_subset/md.np
 uv run python -m supermimic.data_process.bones_subset cover \
   results/g1_subset/features.npz results/g1_subset/md.npz manifests/bones_seed_div10k.txt
 ```
+
+The diversity tools read nested training NPZs directly, including lean clips.
+Use `--test` with a directory of training-format NPZs or an any4hdmi dataset.
+The `--md` shortcut expects G1 MotionDecode data.
 
 For the diversity analysis, fetch the pinned Unitree G1 model once or set
 `DATACARD_MJCF_G1_29DOF` to its XML path. RP1 uses the bundled MJCF and

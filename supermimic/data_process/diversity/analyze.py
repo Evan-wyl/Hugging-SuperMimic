@@ -7,18 +7,16 @@ windows, PCA embedding, k-means codebook):
   distance);
 * <out>/data.json, and <work>/train_fs.npz, embed2d.npz for figure.py.
 
-    uv run --with scikit-learn python -m supermimic.data_process.diversity.analyze <work dir> <out dir> \\
+    uv run --extra data python -m supermimic.data_process.diversity.analyze <work dir> <out dir> \\
         --source lafan:LAFAN1=data/motions/g1/lafan --source bones:BONES-SEED=data/motions/g1/bones \\
         --source kungfu:KungfuAthlete=data/motions/g1/kungfu \\
         --md <sim2real>/datasets/motiondecode --test Extreme=data/testsets/extreme_g1
 
-Sources are directories of training npz clips (supermimic.data_process.prep_motions output), tests any4hdmi datasets
-(manifest.json + motions/); --md adds the four MotionDecode splits (Loco, Mani, Dance, Ground).
+Sources are directories of training NPZ clips. Tests can be NPZ directories or any4hdmi datasets
+(manifest.json + motions/). --md adds the four G1 MotionDecode splits (Loco, Mani, Dance, Ground).
 """
 import argparse
 import json
-import os
-from multiprocessing import Pool
 from pathlib import Path
 
 import numpy as np
@@ -26,18 +24,11 @@ import numpy as np
 from .datacard.card import fit_reference  # noqa: E402
 from .datacard.codebook import occupancy  # noqa: E402
 from .datacard.coverage import nn_distances  # noqa: E402
-from .datacard.datasets import DatasetSpec, GroupSpec  # noqa: E402
+from .datacard.datasets import DatasetSpec, GroupSpec, spec_from_dirs
 from .datacard.features import DIFFICULTY_KEYS, build_features  # noqa: E402
+from .datacard.robots import ROBOTS
 
 MD_SPLITS = (("Loco", "locomotion"), ("Mani", "manipulation"), ("Dance", "dance"), ("Ground", "ground"))
-
-
-def to_qpos(args):
-    src, dst = args
-    if not os.path.exists(dst):
-        z = np.load(src)
-        q = np.concatenate([z["body_pos_w"][:, 0], z["body_quat_w"][:, 0], z["joint_pos"]], 1)
-        np.savez(dst, qpos=q.astype(np.float32))
 
 
 def parse_source(s: str) -> tuple[str, str, Path]:
@@ -52,29 +43,27 @@ def main() -> None:
     ap.add_argument("out")
     ap.add_argument("--source", action="append", required=True, help="name[:title]=<dir of training npz>, in mix order")
     ap.add_argument("--md", default=None, help="sim2real datasets/motiondecode")
-    ap.add_argument("--test", action="append", default=[], help="name=<any4hdmi dataset dir>")
-    ap.add_argument("--robot", default="g1_29dof")
+    ap.add_argument("--test", action="append", default=[], help="name=<NPZ or any4hdmi dataset dir>")
+    ap.add_argument("--robot", choices=ROBOTS, default="g1_29dof")
     ap.add_argument("--k", type=int, default=2000)
     ap.add_argument("--workers", type=int, default=8)
     a = ap.parse_args()
+    if a.md and a.robot != "g1_29dof":
+        ap.error("--md expects G1 MotionDecode clips. Pass a retargeted test set with --test.")
     work, out = Path(a.work), Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     sources = [parse_source(s) for s in a.source]
-    jobs, groups = [], []
+    groups = []
     for g, _, d in sources:
-        (work / g).mkdir(parents=True, exist_ok=True)
-        jobs += [(str(f), str(work / g / f.name)) for f in sorted(d.glob("*.npz"))]
-        groups.append(GroupSpec(g, motions=str(work / g), timestep=0.02))
-    with Pool(a.workers) as p:
-        p.map(to_qpos, jobs, chunksize=64)
+        if not any(f.is_file() for f in d.rglob("*.npz")):
+            ap.error(f"no motion NPZ files in {d}")
+        groups.append(GroupSpec(g, motions=str(d)))
     train = build_features(DatasetSpec("train", groups, robot=a.robot), work / "train_fs.npz", workers=a.workers)
     tg = []
     if a.md:
         tg += [GroupSpec(t, files=sorted(str(f) for f in (Path(a.md) / sub).rglob("*.npz")), timestep=1 / 120)
                for t, sub in MD_SPLITS]
-    for t in a.test:
-        name, path = t.split("=", 1)
-        tg.append(GroupSpec(name, dir=path))
+    tg.extend(spec_from_dirs("heldout", a.test).groups)
     if not tg:
         ap.error("no test sets: pass --md and/or --test")
     test = build_features(DatasetSpec("heldout", tg, robot=a.robot), work / "test_fs.npz", workers=a.workers)

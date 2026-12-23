@@ -101,5 +101,10 @@ def load_motion(path: str | Path, timestep: float | None = None, name: str | Non
         manifest_path = path.parent.parent / "manifest.json"
         timestep = json.load(open(manifest_path))["timestep"] if manifest_path.exists() else 0.02
     with np.load(path, allow_pickle=False) as z:
-        qpos = np.asarray(z["qpos"], dtype=np.float64)
+        if "qpos" in z:
+            qpos = np.asarray(z["qpos"], dtype=np.float64)
+        else:
+            qpos = np.concatenate([z["body_pos_w"][:, 0], z["body_quat_w"][:, 0], z["joint_pos"]], axis=1)
+            qpos = qpos.astype(np.float64, copy=False)
+            timestep = 1.0 / float(z["fps"].reshape(-1)[0])
     return Motion(qpos=qpos, timestep=float(timestep), name=name or path.stem, path=str(path))

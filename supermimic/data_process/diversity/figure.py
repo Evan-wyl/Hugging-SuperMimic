@@ -1,7 +1,7 @@
 """Data figure from analyze.py's outputs: (left) a t-SNE map of the 1-s training windows by source, (right) the share
 of each held-out test set's windows that have a training window within tau, as the sources are added (data.json).
 
-    uv run --with scikit-learn python -m supermimic.data_process.diversity.figure <work dir> <out dir of analyze.py> <out png>
+    uv run --extra data python -m supermimic.data_process.diversity.figure <work dir> <out dir of analyze.py> <out png>
 """
 import argparse
 import json
@@ -39,7 +39,7 @@ def main() -> None:
     order = [big] + [g for g in src if g != big]  # the largest source is drawn first, underneath
     idx = np.concatenate([rng.choice(np.flatnonzero(wg == g), min(PER * (3 if g == big else 1), int((wg == g).sum())),
                                      replace=False) for g in order])
-    Y = TSNE(2, perplexity=40, init="pca", random_state=0).fit_transform(P[idx])
+    Y = TSNE(2, perplexity=min(40, len(idx) - 1), init="pca", random_state=0).fit_transform(P[idx])
     fig, (ax, bx) = plt.subplots(1, 2, figsize=(11, 4.2), gridspec_kw={"width_ratios": [1, 1.25]})
     for g in order:
         m = wg[idx] == g
@@ -62,9 +62,10 @@ def main() -> None:
     bx.set_ylabel("test windows with a close training window (%)", fontsize=8.5)
     bx.set_title("How new are the held-out test sets? (lower = more novel)", fontsize=10)
     bx.legend(fontsize=7.5, loc="upper right")
-    bx.set_ylim(0, 75)
+    bx.set_ylim(0, 100)
     bx.grid(axis="y", alpha=0.3)
     fig.tight_layout()
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(a.out, dpi=150)
     print("wrote", a.out)
 

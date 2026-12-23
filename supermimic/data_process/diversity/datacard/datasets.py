@@ -99,6 +99,7 @@ def _group_entries(g: GroupSpec) -> list[ClipRef]:
     names = clip_names(manifest) if manifest else None
     timestep = float(g.timestep or manifest.get("timestep", 0.02))
     qdim = manifest.get("qpos_dim")
+    motions = None
     if g.files is not None:
         files = [Path(f) for f in g.files]
     else:
@@ -108,13 +109,18 @@ def _group_entries(g: GroupSpec) -> list[ClipRef]:
             motions = Path(g.dir) / manifest.get("motions_subdir", "motions")
         else:
             raise ValueError(f"group {g.group}: need 'dir', 'motions' or 'files'")
-        files = sorted(motions.glob("*.npz"))
+        files = sorted(f for f in motions.rglob("*.npz") if f.is_file())
     out = []
     for f in files:
         idx = int(f.stem) if f.stem.isdigit() else None
         raw = names[idx] if names is not None and idx is not None and idx < len(names) else f.stem
         name = strip_motion_ext(raw)
-        out.append(ClipRef(str(f), name, clip_source_id(raw), g.group, timestep, qdim))
+        source = clip_source_id(raw)
+        if motions is not None and f.parent != motions and names is None:
+            folder = f.parent.relative_to(motions)
+            name = (folder / name).as_posix()
+            source = (folder / source).as_posix()
+        out.append(ClipRef(str(f), name, source, g.group, timestep, qdim))
     return out
 
 
@@ -144,9 +150,13 @@ def subset_names(spec: DatasetSpec) -> dict[str, list[str]]:
 
 
 def spec_from_dirs(name: str, dirs: list[str], robot: str | None = None) -> DatasetSpec:
-    """``dirs`` items are ``PATH`` or ``GROUP=PATH`` (any4hdmi layout); group defaults to the directory name."""
+    """Read ``PATH`` or ``GROUP=PATH`` entries from any4hdmi or direct NPZ directories."""
     groups = []
     for item in dirs:
         group, _, path = item.rpartition("=") if "=" in item else ("", "", item)
-        groups.append(GroupSpec(group=group or Path(path).name, dir=path))
+        group = group or Path(path).name
+        if (Path(path) / "manifest.json").is_file() or (Path(path) / "motions").is_dir():
+            groups.append(GroupSpec(group, dir=path))
+        else:
+            groups.append(GroupSpec(group, motions=path))
     return DatasetSpec(name=name, groups=groups, robot=robot)

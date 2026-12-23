@@ -250,9 +250,9 @@ class FeatureSet:
 
 def _extract_one(args):
     path, robot, timestep, window_s, stride_s = args
-    q = load_motion(path, timestep=timestep).qpos
-    X, st, diff = clip_windows(q, robot, timestep, window_s, stride_s)
-    return X, st, [diff[k] for k in DIFFICULTY_KEYS], len(q)
+    motion = load_motion(path, timestep=timestep)
+    X, st, diff = clip_windows(motion.qpos, robot, motion.timestep, window_s, stride_s)
+    return X, st, [diff[k] for k in DIFFICULTY_KEYS], motion.num_frames, motion.timestep
 
 
 def extract(entries: list[ClipRef], robot: str, workers: int = 16, window_s: float = WINDOW_S,
@@ -276,7 +276,7 @@ def extract(entries: list[ClipRef], robot: str, workers: int = 16, window_s: flo
     fs = FeatureSet(X.astype(np.float32), clip, start, np.array([e.path for e in entries]),
                     np.array([e.name for e in entries]), np.array([e.source for e in entries]),
                     np.array([e.group for e in entries]), np.array([r[3] for r in res], np.int64),
-                    np.array([e.timestep for e in entries], np.float64),
+                    np.array([r[4] for r in res], np.float64),
                     np.array([r[2] for r in res], np.float64).reshape(len(res), len(DIFFICULTY_KEYS)), meta)
     if verbose:
         print(f"[features] {meta.get('name', '')}: {fs.n_clips} clips, {fs.n_windows} windows, {fs.hours():.2f} h "
@@ -289,8 +289,8 @@ def infer_robot(spec: DatasetSpec, entries: list[ClipRef]) -> str:
         return spec.robot
     dims = {e.qpos_dim for e in entries if e.qpos_dim}
     if not dims:
-        with np.load(entries[0].path) as z:
-            dims = {int(z["qpos"].shape[1])}
+        entry = entries[0]
+        dims = {load_motion(entry.path, timestep=entry.timestep).qpos.shape[1]}
     if len(dims) != 1:
         raise ValueError(f"mixed qpos dims {dims}; set 'robot' in the spec")
     return robots.get_robot(dims.pop()).name

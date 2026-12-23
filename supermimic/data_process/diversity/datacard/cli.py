@@ -168,7 +168,7 @@ def main(argv=None):
     f = sub.add_parser("features", help="extract window features of a dataset")
     g = f.add_mutually_exclusive_group(required=True)
     g.add_argument("--spec")
-    g.add_argument("--dir", nargs="+", help="any4hdmi directories, [GROUP=]PATH")
+    g.add_argument("--dir", nargs="+", help="NPZ or any4hdmi directories, [GROUP=]PATH")
     f.add_argument("--name")
     f.add_argument("--robot")
     f.add_argument("--out", required=True)

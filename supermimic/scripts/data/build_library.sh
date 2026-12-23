@@ -16,7 +16,9 @@ Usage: bash supermimic/scripts/data/build_library.sh <stage> [stage ...]
 
 RP1 stages need HHT, an installed human-humanoid-tools checkout.
 rp1_md also needs SIM2REAL, with the G1 MotionDecode datasets already downloaded.
-BONES-SEED requires Hugging Face access. Use HF_TOKEN or log in with hf auth login.
+Set LAFAN_G1_DIR to use an existing directory of G1 LAFAN1 CSV files.
+BONES-SEED reuses CSVs under data/raw/bones/g1 when available. If a download is
+needed, use HF_TOKEN or log in with hf auth login.
 USAGE
 }
 
@@ -43,6 +45,28 @@ shopt -s nullglob
 
 log() { echo "[$(date '+%F %T')] $*"; }
 
+publish_directory() {
+  local source=$1 destination=$2 backup
+  if [[ ! -e $destination && ! -L $destination ]]; then
+    mv -T -- "$source" "$destination"
+    return
+  fi
+  backup=$(mktemp -d "${destination}.previous.XXXXXXXX")
+  if ! mv -T -- "$destination" "$backup/previous"; then
+    rmdir -- "$backup"
+    return 1
+  fi
+  if ! mv -T -- "$source" "$destination"; then
+    if mv -T -- "$backup/previous" "$destination"; then
+      rmdir -- "$backup"
+    else
+      echo "Previous output is available at $backup/previous." >&2
+    fi
+    return 1
+  fi
+  rm -rf -- "$backup"
+}
+
 datacard_g1() (
   local revision=1a37b051a10be723405b7ed6dc839361af036d88
   local destination=data/unitree_mujoco_g1
@@ -58,13 +82,27 @@ datacard_g1() (
 )
 
 lafan() {
+  local source=${LAFAN_G1_DIR:-data/lafan1_g1}
+  local clips=("$source"/*.csv)
   log "LAFAN1 G1"
-  "${hf[@]}" "$lafan_repo" --include 'g1/*.csv' --local-dir "$raw/lafan1"
-  "${python[@]}" -m supermimic.data_process.prep_motions --format lafan \
-    --src "$raw/lafan1/g1" --out "$motions/g1/lafan"
+  if [[ -z ${LAFAN_G1_DIR:-} ]] && (( ${#clips[@]} == 0 )); then
+    source=$raw/lafan1/g1
+    clips=("$source"/*.csv)
+    if (( ${#clips[@]} == 0 )); then
+      "${hf[@]}" "$lafan_repo" --include 'g1/*.csv' --local-dir "$raw/lafan1"
+      clips=("$source"/*.csv)
+    fi
+  fi
+  if (( ${#clips[@]} == 0 )); then
+    echo "No G1 LAFAN1 CSVs in $source." >&2
+    return 1
+  fi
+  log "Converting G1 LAFAN1 CSVs from $source"
+  "${python[@]}" -m supermimic.data_process.prep_motions --format lafan_g1 \
+    --src "$source" --out "$motions/g1/lafan"
 }
 
-bones() {
+bones() (
   local list=manifests/bones_seed_div10k.txt
   local out=$motions/g1/bones
   local opts=()
@@ -74,13 +112,33 @@ bones() {
     opts=(--lean --workers "${WORKERS:-16}")
   fi
   log "BONES-SEED G1 using $list"
-  if [[ ! -s $raw/bones/g1.tar.gz ]]; then
-    "${hf[@]}" bones-studio/seed g1.tar.gz --local-dir "$raw/bones"
+  local entry missing
+  missing=$(mktemp)
+  trap 'rm -f -- "$missing"' EXIT
+  while IFS= read -r entry || [[ -n $entry ]]; do
+    [[ -n $entry ]] || continue
+    if [[ ! -f $raw/bones/$entry || ! -r $raw/bones/$entry ]]; then
+      printf '%s\n' "$entry"
+    fi
+  done < "$list" > "$missing"
+  if [[ -s $missing ]]; then
+    if [[ -L $raw/bones/g1 ]]; then
+      echo "Linked BONES-SEED directory $raw/bones/g1 is missing readable CSVs from $list:" >&2
+      head -n 5 "$missing" >&2
+      return 1
+    fi
+    mkdir -p "$raw/bones"
+    if [[ ! -s $raw/bones/g1.tar.gz ]]; then
+      "${hf[@]}" bones-studio/seed g1.tar.gz --local-dir "$raw/bones"
+    fi
+    log "Extracting $(wc -l < "$missing") missing BONES-SEED CSVs from $raw/bones/g1.tar.gz"
+    tar -xzf "$raw/bones/g1.tar.gz" -C "$raw/bones" --keep-old-files --verbatim-files-from -T "$missing"
+  else
+    log "Reusing BONES-SEED CSVs under $raw/bones/g1"
   fi
-  tar -xzf "$raw/bones/g1.tar.gz" -C "$raw/bones" -T "$list"
   "${python[@]}" -m supermimic.data_process.prep_motions --format bones \
     --src "$raw/bones" --list "$list" --out "$out" "${opts[@]}"
-}
+)
 
 bones_full() { bones full; }
 
@@ -96,9 +154,9 @@ kungfu() {
     "$raw/kungfu/qa.json" manifests/kungfu_split.json "$clean"
   "${python[@]}" -m supermimic.data_process.prep_motions \
     --src "$clean/train_q50" --fps-in 50 --out "$motions/g1/kungfu"
+  test -s "$clean/test_any4hdmi/motion-list.txt"
   mkdir -p "$testsets"
-  rm -rf -- "$testsets/extreme_g1"
-  mv -- "$clean/test_any4hdmi" "$testsets/extreme_g1"
+  publish_directory "$clean/test_any4hdmi" "$testsets/extreme_g1"
   log "G1 Extreme: $(wc -l < "$testsets/extreme_g1/motion-list.txt") clips"
 }
 
@@ -160,7 +218,7 @@ fetch_kneel_crawl() (
 mix() (
   fetch_kneel_crawl
   mkdir -p "$motions"
-  local build source clip
+  local build source clip target
   local clips=()
   build=$(mktemp -d "$motions/.g1_mix.XXXXXXXX")
   trap 'rm -rf -- "$build"' EXIT
@@ -171,12 +229,20 @@ mix() (
       exit 1
     fi
     for clip in "${clips[@]}"; do
+      if [[ ! -f $clip || ! -r $clip ]]; then
+        echo "Unreadable motion: $clip" >&2
+        exit 1
+      fi
+      if [[ -L $build/${clip##*/} ]]; then
+        echo "Duplicate motion filename: ${clip##*/} (from $clip)" >&2
+        exit 1
+      fi
       # Both the staging directory and the final directory live directly under motions.
-      ln -s -- "$(realpath --relative-to="$build" "$clip")" "$build/${clip##*/}"
+      target=$(realpath -e --relative-to="$build" "$clip")
+      ln -s -- "$target" "$build/${clip##*/}"
     done
   done
-  rm -rf -- "$motions/g1_mix"
-  mv -T -- "$build" "$motions/g1_mix"
+  publish_directory "$build" "$motions/g1_mix"
   clips=("$motions/g1_mix"/*.npz)
   log "G1 library $motions/g1_mix: ${#clips[@]} clips"
 )

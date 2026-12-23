@@ -16,6 +16,7 @@ phase 2 is unrestricted until --n clips; --hours bisects lam so that the --n cli
 
 import argparse
 import csv
+import json
 import os
 
 from multiprocessing import Pool
@@ -23,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-from supermimic.data_process.prep_motions import load_bones_csv, resample
+from supermimic.data_process.prep_motions import FPS_IN, MOTION_MODELS, load_bones_csv, resample
 
 FPS, FEAT_HZ, WIN, STRIDE = 50.0, 10, 10, 5
 # per-frame feature weights: joints (rad), root height (m), gravity in root frame, heading-frame velocity (m/s), yaw rate
@@ -53,16 +54,21 @@ def windows(qpos):
     return f[idx].reshape(len(idx), -1).astype(np.float32)
 
 
-_MODEL = None
+_MODEL = _JOINT_NAMES = _FPS_IN = None
+
+
+def _init_feat(model_path, joint_names, fps_in):
+    import mujoco
+
+    global _MODEL, _JOINT_NAMES, _FPS_IN
+    _MODEL = mujoco.MjModel.from_xml_path(model_path)
+    _JOINT_NAMES, _FPS_IN = joint_names, fps_in
 
 
 def _flags(qpos):
     """lowest body z (m) and max joint speed (rad/s), as the bones10k_f filter"""
-    global _MODEL
     import mujoco
-    from mjlab.asset_zoo.robots.unitree_g1.g1_constants import G1_XML
-    if _MODEL is None:
-        _MODEL = mujoco.MjModel.from_xml_path(str(G1_XML))
+
     d = mujoco.MjData(_MODEL)
     zmin = np.inf
     for q in qpos:
@@ -75,10 +81,12 @@ def _flags(qpos):
 
 def _feat_job(path):
     try:
-        raw = load_bones_csv(path)
+        raw = load_bones_csv(path, _JOINT_NAMES)
         if raw.shape[0] < 2 or not np.isfinite(raw).all():
             return None
-        qpos = resample(raw, 120.0, FPS)
+        qpos = resample(raw, _FPS_IN, FPS)
+        if len(qpos) < 2:
+            return None
         return windows(qpos), *_flags(qpos), qpos.shape[0] / FPS
     except (ValueError, OSError) as e:
         print("skip", path, e, flush=True)
@@ -109,22 +117,27 @@ def meta(path):
 
 def cmd_feat(a):
     m = meta(a.meta)
+    g1_paths = m["move_g1_path"]
+    candidates = [
+        (path, index) for index, path in enumerate(g1_paths) if path
+    ]
     extra = {line.strip() for line in Path(a.extra).read_text().splitlines()} if a.extra else set()
-    paths = [p for p, mir in zip(m["move_g1_path"], m["is_mirror"], strict=True) if p and (not mir or p in extra)]
-    if not paths:
+    selected = [(path, index) for path, index in candidates if not m["is_mirror"][index] or path in extra]
+    if not selected:
         raise SystemExit(f"no candidate CSVs in {a.root}")
-    info = {p: i for i, p in enumerate(m["move_g1_path"])}
-    with Pool(a.workers) as pool:
+    paths, rows = zip(*selected, strict=True)
+    model_path, joint_names = MOTION_MODELS[a.robot]
+    with Pool(a.workers, initializer=_init_feat, initargs=(model_path, joint_names, a.fps_in)) as pool:
         res = list(pool.imap(_feat_job, [os.path.join(a.root, p) for p in paths], chunksize=8))
     keep = [i for i, r in enumerate(res) if r is not None]
     if not keep:
         raise SystemExit("no readable motion clips")
     X = [res[i][0] for i in keep]
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-    np.savez(a.out, path=np.array([paths[i] for i in keep]),
-             content=np.array([m["content_name"][info[paths[i]]] for i in keep], dtype=str),
-             mtype=np.array([m["content_type_of_movement"][info[paths[i]]] for i in keep], dtype=str),
-             mirror=np.array([m["is_mirror"][info[paths[i]]] for i in keep], dtype=bool),
+    np.savez(a.out, robot=np.array(a.robot), path=np.array([paths[i] for i in keep]),
+             content=np.array([m["content_name"][rows[i]] for i in keep], dtype=str),
+             mtype=np.array([m["content_type_of_movement"][rows[i]] for i in keep], dtype=str),
+             mirror=np.array([m["is_mirror"][rows[i]] for i in keep], dtype=bool),
              zmin=np.array([res[i][1] for i in keep]), qdmax=np.array([res[i][2] for i in keep]),
              dur=np.array([res[i][3] for i in keep]), nwin=np.array([len(x) for x in X]),
              X=np.concatenate(X).astype(np.float16))
@@ -227,36 +240,62 @@ def cmd_select(a):
 
 
 def cmd_md(a):
-    import glob
-    names, split, X = [], [], []
-    md = a.md.rstrip("/")
-    for f in sorted(glob.glob(os.path.join(md, "*/motions/**/*.npz"), recursive=True)):
-        x = windows(np.load(f)["qpos"].astype(np.float64))
-        names.append(os.path.basename(f)), split.append(f[len(md) + 1:].split("/")[0]), X.append(x)
-    if not names or not any(len(x) for x in X):
+    names, splits, features = [], [], []
+    md = Path(a.md)
+    for split in sorted(md.iterdir()):
+        if not (split / "motions").is_dir():
+            continue
+        manifest = split / "manifest.json"
+        metadata = json.loads(manifest.read_text()) if manifest.is_file() else {}
+        fps = a.fps_in or 1 / metadata.get("timestep", 1 / FPS)
+        for path in sorted((split / "motions").rglob("*.npz")):
+            with np.load(path) as archive:
+                qpos = archive["qpos"].astype(np.float64)
+            if len(qpos) < 2:
+                continue
+            if fps != FPS:
+                qpos = resample(qpos, fps, FPS)
+            if len(qpos) < 2:
+                continue
+            names.append(path.name)
+            splits.append(split.name)
+            features.append(windows(qpos))
+    if not any(len(x) for x in features):
         raise ValueError(f"No usable MotionDecode windows under {md}")
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-    np.savez(a.out, name=np.array(names), split=np.array(split), nwin=np.array([len(x) for x in X]),
-             X=np.concatenate(X).astype(np.float16))
-    print("clips", len(names), "windows", sum(len(x) for x in X))
+    np.savez(a.out, robot=np.array("g1mj"), name=np.array(names), split=np.array(splits),
+             nwin=np.array([len(x) for x in features]), X=np.concatenate(features).astype(np.float16))
+    print("clips", len(names), "windows", sum(len(x) for x in features))
 
 
 def nn_dist(Q, R, chunk=8192):
     """RMS (per feature dim) distance of each row of Q to its nearest row of R"""
     import torch
     r2, out = (R * R).sum(1), []
-    for i in range(0, len(Q), chunk):
-        q = Q[i:i + chunk]
-        out.append(((q * q).sum(1, keepdim=True) - 2 * q @ R.T + r2).min(1).values.clamp(min=0))
+    for q in Q.split(chunk):
+        q2 = (q * q).sum(1, keepdim=True)
+        best = q.new_full((len(q),), float("inf"))
+        for r, norm in zip(R.split(chunk), r2.split(chunk)):
+            best = torch.minimum(best, (q2 - 2 * q @ r.T + norm).min(1).values)
+        out.append(best.clamp(min=0))
     return (torch.cat(out) / Q.shape[1]).sqrt()
 
 
 def cmd_cover(a):
     import torch
     F = load_pool(a.feat)
-    M = dict(np.load(a.md))
+    with np.load(a.md) as archive:
+        M = dict(archive)
+    if "robot" in F and "robot" in M and F["robot"].item() != M["robot"].item():
+        raise ValueError("BONES and MotionDecode feature archives use different robots")
+    if F["X"].shape[1] != M["X"].shape[1] or not len(M["X"]):
+        raise ValueError("BONES and MotionDecode need compatible, nonempty held-out features")
     win_clip = np.repeat(np.arange(len(F["nwin"])), F["nwin"])
     pool_w = np.flatnonzero((F["ok"] & ~F["mirror"])[win_clip])
+    if not len(pool_w):
+        raise ValueError(f"No eligible BONES windows in {a.feat}")
+    if not torch.cuda.is_available():
+        raise SystemExit("cover requires CUDA")
     rng = np.random.default_rng(0)
     q_pool = torch.tensor(F["X"][rng.choice(pool_w, min(a.queries, len(pool_w)), replace=False)],
                           dtype=torch.float32, device="cuda")
@@ -271,7 +310,8 @@ def cmd_cover(a):
     print(f"{'list':28s}{'clips':>7s}{'h':>6s}{'mirror':>7s}{'contents':>9s}{'types':>6s} | pool NN rms p50/p90 "
           f"| balanced p50/p90 | held-out NN rms mean " + " ".join(f"{s[:5]:>6s}" for s in sorted(set(md_split))))
     for path in a.lists:
-        rows = [pidx[l.strip()] for l in open(path) if l.strip() in pidx]
+        paths = (line.strip() for line in Path(path).read_text().splitlines())
+        rows = [pidx[clip] for clip in paths if clip in pidx]
         rows = np.array([r for r in rows if F["ok"][r]])
         if not len(rows):
             raise ValueError(f"No usable BONES clips from {path} in {a.feat}")
@@ -289,9 +329,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Select a diverse subset of G1 BONES-SEED clips.")
     commands = parser.add_subparsers(dest="cmd", required=True)
 
-    feat = commands.add_parser("feat", help="extract motion windows from G1 CSVs on CPU")
+    feat = commands.add_parser("feat", help="extract motion windows from CSVs on CPU")
     feat.add_argument("root", help="extracted BONES-SEED root containing g1/csv")
     feat.add_argument("out", help="output feature NPZ")
+    feat.add_argument("--robot", choices=sorted(MOTION_MODELS), default="g1mj")
+    feat.add_argument("--fps-in", type=float, default=FPS_IN["bones"], help="frame rate of the input CSVs")
     feat.add_argument("--meta", required=True, help="BONES-SEED metadata CSV or Parquet")
     feat.add_argument("--workers", type=int, default=24)
     feat.add_argument("--extra", help="paths to also extract, including mirrored clips")
@@ -311,6 +353,7 @@ def main() -> None:
     md = commands.add_parser("md", help="extract held-out MotionDecode window features")
     md.add_argument("out")
     md.add_argument("--md", required=True, help="sim2real datasets/motiondecode directory")
+    md.add_argument("--fps-in", type=float, help="override the manifest frame rate (50 Hz if absent)")
     md.set_defaults(run=cmd_md)
 
     cover = commands.add_parser("cover", help="compare subset coverage on CUDA")
@@ -321,6 +364,10 @@ def main() -> None:
     cover.set_defaults(run=cmd_cover)
 
     args = parser.parse_args()
+    if args.cmd in ("feat", "md") and args.fps_in is not None and (not np.isfinite(args.fps_in) or args.fps_in <= 0):
+        parser.error("--fps-in must be finite and positive")
+    if args.cmd == "cover" and args.queries < 1:
+        parser.error("--queries must be positive")
     args.run(args)
 
 
