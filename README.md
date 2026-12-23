@@ -184,9 +184,55 @@ Watch the checkpoints in a training run:
 uv run python -m supermimic.evaluate --run_dir logs/g1_joint --motion_dir /path/to/heldout_npz --watch
 ```
 
+### Interactive playback
+
+Use a local checkpoint and a small directory of motions for the same robot.
+The live viewer uses CUDA and loads the entire directory at startup.
+
+```bash
+uv run python -m supermimic.play --ckpt logs/g1_joint/last.pt \
+  --motion_dir /path/to/g1_npz --viewer viser --num-steps-rollout 50
+uv run python -m supermimic.play --ckpt logs/rp1_joint/last.pt \
+  --motion_dir /path/to/rp1_npz --viewer native
+```
+
+The robot defaults to the training configuration. Use `--clip` with an NPZ
+stem to select the initial motion and `--encoder` for a named encoder.
+For FSQ checkpoints use `uv run --extra token`. The default viewer is
+Viser. For live playback `--viewer auto` selects native when `DISPLAY` or
+`WAYLAND_DISPLAY` is set and Viser otherwise.
+
+With world-model weights, the second policy branch uses predicted states
+to compute its own actions. Set `--num-steps-rollout 1` for one-step errors
+or 50 for one second between synchronizations. The default is 1000000.
+Use `--no-world-model` for policy-only evaluation.
+
+**Viser** opens at [localhost](http://127.0.0.1:8080) by default. Enable
+Play to begin. The blue overlay shows the reference and orange shows the
+prediction. The panel compares body positions, root translation and joint
+angles. Changing the motion, encoder or rollout length restarts the clip.
+Seeking backwards uses cached frames and seeking forward simulates missing
+frames in order. For a remote machine forward the port with
+`ssh -L 8080:127.0.0.1:8080 user@host`.
+
+**Native** uses the mjlab desktop window. Green shows the reference and
+blue-purple shows the prediction. Space pauses or resumes, Right advances
+one paused step, Enter resets and R toggles both overlays. The selected
+clip restarts on termination.
+
+For CPU replay of `evaluate --record` output, specify the recording's robot.
+Recordings contain simulation and reference poses only. Viser displays a
+flat ground plane without terrain boxes.
+
+```bash
+uv run python -m supermimic.play --traj traj.npz --robot g1mj
+```
+
 ### Large motion libraries and checkpoint groups
 
-Score one checkpoint on a directory of NPZ clips. Each group loads at most
+Score one checkpoint on a directory of NPZ clips. The evaluator searches
+subdirectories recursively and uses relative paths in the failure report.
+Each group loads at most
 20,000 clips and runs the longest clips first, using up to 8,192 parallel
 worlds. Lower either limit to reduce memory use. Lazy forward kinematics
 defaults to enabled for this command.
