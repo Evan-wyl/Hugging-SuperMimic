@@ -658,13 +658,17 @@ class Graphed:
 
     def __init__(self, fn, ready, warmup: int = 3):
         self.fn, self.ready, self.warmup, self.calls, self.graph, self.out = fn, ready, warmup, 0, None, None
+        self.warmup_stream = None
 
     def __call__(self):
         if self.graph is None and not self.ready():
             return self.fn()
         self.calls += 1
         if self.calls <= self.warmup:
-            side = torch.cuda.Stream()
+            # Allocate on the caller's GPU and reuse its cached blocks across warmups.
+            if self.warmup_stream is None:
+                self.warmup_stream = torch.cuda.Stream()
+            side = self.warmup_stream
             side.wait_stream(torch.cuda.current_stream())
             with torch.cuda.stream(side):
                 out = self.fn()
